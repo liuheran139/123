@@ -1,0 +1,5 @@
+--target=arm-arm-none-eabi -mcpu=cortex-m3 -masm=auto  -Wa,armasm,--diag_suppress=A1950W -c
+-gdwarf-4 -Wa,armasm,--pd,"__MICROLIB SETA 1"
+-ID:/Keil/STM32F1xx_DFP/2.4.1/Device/Include
+-Wa,armasm,--pd,"__UVISION_VERSION SETA 543" -Wa,armasm,--pd,"STM32F10X_HD SETA 1"
+-o ../../output/startup_stm32f10x_hd.o "../../Libraries/CMSIS/startup/startup_stm32f10x_hd.s"
