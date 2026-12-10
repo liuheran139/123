@@ -1,36 +1,36 @@
 /*============================================================================
  * 工程   ：iSO-STM32（野火「指南者」STM32F103VET6 开发板）
  * 文件   ：main.c
- * 功能   ：一颗共阳 RGB 全色灯做"彩虹灯"——七色循环，换色平滑渐变。
+ * 功能   ：按键控制
+ *           · K1（PA0）按一下 → 蜂鸣器自动播一遍 SOS（…———…），播完自己停
+ *           · K2（PC13）按一下 → 七色灯亮；再按一下 → 全灭
+ *           七色循环：红 → 橙 → 黄 → 绿 → 青 → 蓝 → 紫，每色 1 秒，硬切换无渐变。
  *
- * ■■ 上一版"只亮红灯 / 一个都不亮"的根因（已修好）■■
- *   原工程 iSO-STM32.uvprojx 的 USER 组里只有 main.c，**没有把 stm32f10x_it.c
- *   加进工程**。于是 startup_stm32f10x_hd.s 里那个"弱定义"的默认中断处理函数
- *   被链接进来，SysTick 一进中断就死在默认处理函数（死循环 B .）：
- *     · 上一版：先把红灯点亮，再 Delay_ms 等 SysTick —— 一进中断就卡死，
- *               所以灯永远停在"红"；
- *     · 这一版：第一帧是"全灭"，同样卡死在中断 —— 所以一个都不亮。
- *   解决：① 已把 stm32f10x_it.c 加进工程（中断函数真正生效）；
- *         ② 本文件改成完全不依赖中断的纯空转延时，双保险。
+ * SOS 的莫尔斯节拍（单位 = 150ms）：
+ *   点  ·  = 1 单位         划  —  = 3 单位
+ *   同字母内间隔 = 1 单位    字母之间间隔 = 3 单位
+ *   S = · · ·     O = — — —     S = · · ·
+ *   播完再空 4 个单位，整个过程约 4.6 秒。
  *
- * 硬件接线（对应原理图 LED 页）：
- *   D3 公共阳极 —— 3V3
- *   D3 R 阴极   —— R20(470Ω) —— PB5
- *   D3 G 阴极   —— R24(330Ω) —— PB0
- *   D3 B 阴极   —— R44(100Ω) —— PB1
+ * 灯：软件 PWM（32 级，一帧约 1.3ms ≈ 760Hz），PB5/PB0/PB1 普通推挽输出，
+ *     不用 TIM3、不用重映射、不用中断。
+ * 蜂鸣器：PA8，NPN 三极管驱动，高电平导通；2.5kHz 方波，有源/无源都能响。
+ *     方波是嵌在灯的 PWM 帧里翻转的，所以叫的时候灯不闪、不变暗。
+ * 按键：上电时自动记下 PA0 / PC13 的空闲电平，之后只要"电平变了"就算按下，
+ *     所以这块板按键是按下为高还是为低都能识别（上电时别按着键）。
+ *
+ * 硬件接线（对应原理图 LED 页 / 蜂鸣器页 / 按键页）：
+ *   D3 公共阳极 —— 3V3；R 阴极 —— R20(470Ω) —— PB5
+ *                       G 阴极 —— R24(330Ω) —— PB0
+ *                       B 阴极 —— R44(100Ω) —— PB1
+ *   BEEP1 —— 3V3 与 Q1(NPN) 集电极；PA8 —R19 1K— 基极
+ *   KEY1  —— PA0 ；KEY2 —— PC13
  *   共阳极：引脚输出低电平灯亮，输出高电平灯灭。
- *
- * 亮度：软件 PWM（32 级，一帧约 1.3ms ≈ 760Hz），三个脚就是普通推挽输出，
- *       不用 TIM3、不用重映射、不用中断。
- *
- * 上电自检（默认开启）：
- *   全灭 0.5s → 红闪 3 次(亮0.5s/灭0.5s) → 绿 1.5s → 蓝 1.5s → 红 1.5s
- *   → 全灭 0.3s → 进入七色循环。
  *===========================================================================*/
 
 #include "stm32f10x.h"
 
-/*--------------------------- 一、引脚 ---------------------------*/
+/*--------------------------- 一、灯的三根脚 ---------------------------*/
 #define RGB_PORT            GPIOB
 #define RGB_GPIO_CLK        RCC_APB2Periph_GPIOB
 
@@ -39,26 +39,71 @@
 #define RGB_B_PIN           GPIO_Pin_1      /* 蓝 */
 #define RGB_ALL_PIN         (RGB_R_PIN | RGB_G_PIN | RGB_B_PIN)
 
-/*--------------------------- 二、软件 PWM 参数 ---------------------------*/
+/*--------------------------- 二、软件 PWM / 节奏参数 ---------------------------*/
 #define PWM_STEPS           32      /* 亮度级数 */
 #define PWM_STEP_US         40      /* 每级时长(us)，32*40 ≈ 1.3ms 一帧 */
 
-/* 每色停留、换色渐变时间、渐变步长（ms） */
-#define HOLD_MS             600
-#define FADE_MS             250
-#define FADE_STEP_MS        10
+/* 一帧约 1.3ms，750 帧 ≈ 1 秒换一色 */
+#define FRAMES_PER_COLOR    750
+#define FRAMES_OF_1MS       3       /* 1ms ≈ 3/4 帧，下面按 ms*3/4 折算 */
 
-/* 1 = 上电先跑自检；调通后可改 0 直接进彩虹 */
-#define BOOT_SELF_TEST      1
+/* 每 8 帧（≈10ms）扫一次按键 */
+#define KEY_SCAN_FRAMES     8
 
-/* 1 = 换色平滑渐变；0 = 七色硬切换 */
-#define USE_FADE            1
+/* 连续几次采样一致才认账（2 次 ≈ 20ms 消抖） */
+#define KEY_STABLE_CNT      2
 
 /*--------------------------- 三、蜂鸣器 ---------------------------*/
 #define BEEP_PORT           GPIOA
-#define BEEP_PIN            GPIO_Pin_8      /* NPN 驱动，高电平响 */
+#define BEEP_GPIO_CLK       RCC_APB2Periph_GPIOA
+#define BEEP_PIN            GPIO_Pin_8      /* NPN 驱动：高电平响，低电平停 */
 
-/*--------------------------- 四、七色表 ---------------------------*/
+/* 方波频率：每几个 PWM 步翻转一次。40us * 5 = 200us -> 2.5kHz */
+#define BEEP_HALF_STEPS     5
+
+/*--------------------------- 四、按键 ---------------------------*/
+#define KEY1_PORT           GPIOA
+#define KEY1_PIN            GPIO_Pin_0      /* K1：播 SOS */
+#define KEY2_PORT           GPIOC
+#define KEY2_PIN            GPIO_Pin_13     /* K2：七色灯开关 */
+
+#define KEY1_MASK           0x01
+#define KEY2_MASK           0x02
+
+/*--------------------------- 五、SOS 节拍表 ---------------------------*/
+#define SOS_UNIT_MS         150                     /* 基本单位 */
+
+typedef struct
+{
+    uint8_t  on;            /* 1 = 响，0 = 静音 */
+    uint16_t ms;            /* 持续毫秒 */
+} BuzzerStep;
+
+#define SOS_DOT             (SOS_UNIT_MS)               /* ·  150ms */
+#define SOS_DASH            (SOS_UNIT_MS * 3)           /* —  450ms */
+#define SOS_GAP             (SOS_UNIT_MS)               /* 符号间隔 150ms */
+#define SOS_GAP_LETTER      (SOS_UNIT_MS * 3)           /* 字母间隔 450ms */
+#define SOS_GAP_END         (SOS_UNIT_MS * 4)           /* 结束停顿 600ms */
+
+/* … ——— … ：S(3 点) 、O(3 划)、S(3 点) */
+static const BuzzerStep SosTable[] =
+{
+    { 1, SOS_DOT        }, { 0, SOS_GAP },
+    { 1, SOS_DOT        }, { 0, SOS_GAP },
+    { 1, SOS_DOT        }, { 0, SOS_GAP_LETTER },
+
+    { 1, SOS_DASH       }, { 0, SOS_GAP },
+    { 1, SOS_DASH       }, { 0, SOS_GAP },
+    { 1, SOS_DASH       }, { 0, SOS_GAP_LETTER },
+
+    { 1, SOS_DOT        }, { 0, SOS_GAP },
+    { 1, SOS_DOT        }, { 0, SOS_GAP },
+    { 1, SOS_DOT        }, { 0, SOS_GAP_END }
+};
+
+#define SOS_STEP_COUNT      (sizeof(SosTable) / sizeof(SosTable[0]))
+
+/*--------------------------- 六、七色表 ---------------------------*/
 #define COLOR_COUNT         7
 
 static const uint8_t ColorTable[COLOR_COUNT][3] =
@@ -73,8 +118,30 @@ static const uint8_t ColorTable[COLOR_COUNT][3] =
     {  148,    0,  211 }    /* 6 紫 */
 };
 
-/*--------------------------- 五、空转延时（不用中断） ---------------------------*/
-/* 72MHz 下，内层 9 次空操作约 1us（-O0 粗略标定，频率差一点不影响亮度） */
+/*--------------------------- 七、运行状态 ---------------------------*/
+static uint8_t  g_light_on   = 0;       /* K2 控制：0 灭，1 七色循环 */
+static uint8_t  g_color_idx  = 0;       /* 当前颜色号 */
+static uint8_t  g_cur_r      = 0;       /* 当前色的 PWM 级数（0~PWM_STEPS） */
+static uint8_t  g_cur_g      = 0;
+static uint8_t  g_cur_b      = 0;
+
+static uint16_t g_frame_cnt  = 0;       /* 换色计时 */
+static uint16_t g_key_div    = 0;       /* 按键扫描分频 */
+
+static uint8_t  g_beep_on    = 0;       /* 1 = 蜂鸣器正在发声 */
+static uint8_t  g_beep_div   = 0;
+static uint8_t  g_beep_level = 0;
+
+static uint8_t  g_sos_run    = 0;       /* 1 = SOS 正在播 */
+static uint8_t  g_sos_idx    = 0;       /* 当前播到第几步 */
+static uint16_t g_sos_left   = 0;       /* 当前这一步还剩几帧 */
+
+static uint8_t  g_idle_k1    = 0;       /* 上电时 PA0 的空闲电平 */
+static uint8_t  g_idle_k2    = 0;       /* 上电时 PC13 的空闲电平 */
+static uint8_t  g_key_now    = 0;       /* 消抖后的按键状态 */
+
+/*--------------------------- 八、空转延时（不用中断） ---------------------------*/
+/* 72MHz 下，内层 9 次空操作约 1us（-O0 粗略标定，差一点不影响亮度） */
 static void Delay_us(uint32_t us)
 {
     volatile uint32_t n;
@@ -89,30 +156,102 @@ static void Delay_us(uint32_t us)
     }
 }
 
-static void Delay_ms(uint32_t ms)
-{
-    while (ms--)
-    {
-        Delay_us(1000);
-    }
-}
-
-/*--------------------------- 六、蜂鸣器关闭 ---------------------------*/
+/*--------------------------- 九、蜂鸣器 ---------------------------*/
 static void Beep_Init(void)
 {
     GPIO_InitTypeDef GPIO_InitStructure;
 
-    RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA, ENABLE);
+    RCC_APB2PeriphClockCmd(BEEP_GPIO_CLK, ENABLE);
 
     GPIO_InitStructure.GPIO_Pin   = BEEP_PIN;
     GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_Out_PP;
     GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
     GPIO_Init(BEEP_PORT, &GPIO_InitStructure);
 
-    GPIO_ResetBits(BEEP_PORT, BEEP_PIN);        /* 上电不响 */
+    g_beep_level = 0;
+    GPIO_ResetBits(BEEP_PORT, BEEP_PIN);        /* 低电平：上电不响 */
 }
 
-/*--------------------------- 七、RGB 引脚初始化 ---------------------------*/
+/* 每个 PWM 步调用一次：该响就按 2.5kHz 翻转 PA8，不该响就压住低电平 */
+static void Beep_Tick(void)
+{
+    if (!g_beep_on)
+    {
+        if (g_beep_level)
+        {
+            g_beep_level = 0;
+            GPIO_ResetBits(BEEP_PORT, BEEP_PIN);
+        }
+        return;
+    }
+
+    if (++g_beep_div >= BEEP_HALF_STEPS)
+    {
+        g_beep_div = 0;
+
+        if (g_beep_level)
+        {
+            g_beep_level = 0;
+            GPIO_ResetBits(BEEP_PORT, BEEP_PIN);
+        }
+        else
+        {
+            g_beep_level = 1;
+            GPIO_SetBits(BEEP_PORT, BEEP_PIN);
+        }
+    }
+}
+
+/*--------------------------- 十、SOS 播放 ---------------------------*/
+/* 毫秒 -> 帧数：一帧约 1.3ms */
+static uint16_t FramesOfMs(uint16_t ms)
+{
+    uint16_t f = (uint16_t)((uint32_t)ms * FRAMES_OF_1MS / 4u);
+    return (f == 0) ? 1 : f;
+}
+
+/* K1 按下时调用：从第一步重新开始播 */
+static void Sos_Start(void)
+{
+    g_sos_idx  = 0;
+    g_sos_run  = 1;
+    g_sos_left = FramesOfMs(SosTable[0].ms);
+    g_beep_on  = SosTable[0].on;
+}
+
+/* 主循环每帧调用一次：倒计时到点就切下一步，走完自动停 */
+static void Sos_Service(void)
+{
+    if (!g_sos_run)
+    {
+        return;
+    }
+
+    if (g_sos_left != 0)
+    {
+        g_sos_left--;
+    }
+
+    if (g_sos_left != 0)
+    {
+        return;
+    }
+
+    g_sos_idx++;
+
+    if (g_sos_idx >= SOS_STEP_COUNT)
+    {
+        g_sos_run = 0;                          /* 播完，停 */
+        g_beep_on = 0;
+    }
+    else
+    {
+        g_sos_left = FramesOfMs(SosTable[g_sos_idx].ms);
+        g_beep_on  = SosTable[g_sos_idx].on;
+    }
+}
+
+/*--------------------------- 十一、RGB 引脚与亮度 ---------------------------*/
 static void RGB_Init(void)
 {
     GPIO_InitTypeDef GPIO_InitStructure;
@@ -127,18 +266,15 @@ static void RGB_Init(void)
     GPIO_SetBits(RGB_PORT, RGB_ALL_PIN);                /* 全高 -> 共阳全灭 */
 }
 
-/*--------------------------- 八、直接全灭一段时间 ---------------------------*/
-static void RGB_Off(uint16_t ms)
+/* 把第 idx 种颜色换算成 PWM 级数（0~255 -> 0~PWM_STEPS） */
+static void RGB_LoadColor(uint8_t idx)
 {
-    GPIO_SetBits(RGB_PORT, RGB_ALL_PIN);    /* 三脚全高 -> 共阳全灭 */
-    Delay_ms(ms);
+    g_cur_r = (uint8_t)((uint16_t)ColorTable[idx][0] * PWM_STEPS / 255u);
+    g_cur_g = (uint8_t)((uint16_t)ColorTable[idx][1] * PWM_STEPS / 255u);
+    g_cur_b = (uint8_t)((uint16_t)ColorTable[idx][2] * PWM_STEPS / 255u);
 }
 
-/*--------------------------- 九、一帧软件 PWM ---------------------------*/
-/**
-  * @brief  输出一帧 PWM，r/g/b 为"亮多少级"（0~PWM_STEPS）
-  * @note   共阳极：输出低电平 = 点亮
-  */
+/* 输出一帧 PWM，共阳极：输出低电平 = 点亮；每一步顺便推进蜂鸣器方波 */
 static void RGB_Frame(uint8_t r, uint8_t g, uint8_t b)
 {
     uint8_t s;
@@ -154,108 +290,140 @@ static void RGB_Frame(uint8_t r, uint8_t g, uint8_t b)
         if (s <= b) { GPIO_ResetBits(RGB_PORT, RGB_B_PIN); }
         else        { GPIO_SetBits  (RGB_PORT, RGB_B_PIN); }
 
+        Beep_Tick();
+
         Delay_us(PWM_STEP_US);
     }
 }
 
-/*--------------------------- 九、按亮度显示一段时间 ---------------------------*/
-/**
-  * @brief  用给定亮度（0~255）持续显示 ms 毫秒
-  * @note   一帧约 1.3ms，所以 ms 换算成帧数按 3/4 折算
-  */
-static void RGB_Show(uint8_t r, uint8_t g, uint8_t b, uint16_t ms)
+/*--------------------------- 十二、按键 ---------------------------*/
+static void Key_Init(void)
 {
-    uint8_t rr = (uint8_t)((uint16_t)r * PWM_STEPS / 255u);
-    uint8_t gg = (uint8_t)((uint16_t)g * PWM_STEPS / 255u);
-    uint8_t bb = (uint8_t)((uint16_t)b * PWM_STEPS / 255u);
+    GPIO_InitTypeDef GPIO_InitStructure;
 
-    uint16_t frames = (uint16_t)((uint32_t)ms * 3u / 4u);
-    uint16_t f;
+    /* PA0、PC13 都是输入，板上有 4.7K 下拉/上拉 + 104 电容，这里用浮空输入 */
+    RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA | RCC_APB2Periph_GPIOC, ENABLE);
 
-    if (frames == 0)
+    GPIO_InitStructure.GPIO_Pin   = KEY1_PIN;
+    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_IN_FLOATING;
+    GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
+    GPIO_Init(KEY1_PORT, &GPIO_InitStructure);
+
+    GPIO_InitStructure.GPIO_Pin   = KEY2_PIN;
+    GPIO_Init(KEY2_PORT, &GPIO_InitStructure);
+
+    /* 记下空闲电平：以后"电平跟它不一样"就是按下，按下为高/为低都能识别 */
+    Delay_us(1000);
+    g_idle_k1 = GPIO_ReadInputDataBit(KEY1_PORT, KEY1_PIN) ? 1 : 0;
+    g_idle_k2 = GPIO_ReadInputDataBit(KEY2_PORT, KEY2_PIN) ? 1 : 0;
+}
+
+/* 读原始按键状态：bit0 = K1 按下，bit1 = K2 按下 */
+static uint8_t Key_ReadRaw(void)
+{
+    uint8_t s = 0;
+
+    if ((GPIO_ReadInputDataBit(KEY1_PORT, KEY1_PIN) ? 1 : 0) != g_idle_k1)
     {
-        frames = 1;
+        s |= KEY1_MASK;
     }
 
-    for (f = 0; f < frames; f++)
+    if ((GPIO_ReadInputDataBit(KEY2_PORT, KEY2_PIN) ? 1 : 0) != g_idle_k2)
     {
-        RGB_Frame(rr, gg, bb);
+        s |= KEY2_MASK;
+    }
+
+    return s;
+}
+
+/* 每 ~10ms 调用一次：消抖 + 处理按键"按下"的那一下 */
+static void Key_Scan(void)
+{
+    static uint8_t cand = 0;
+    static uint8_t cnt  = 0;
+
+    uint8_t raw = Key_ReadRaw();
+
+    if (raw != cand)                /* 状态变了，重新计时 */
+    {
+        cand = raw;
+        cnt  = 0;
+        return;
+    }
+
+    if (cnt < KEY_STABLE_CNT)       /* 再等几次，确认稳定 */
+    {
+        cnt++;
+        return;
+    }
+
+    if (raw != g_key_now)
+    {
+        uint8_t press = (uint8_t)(raw & ~g_key_now);    /* 新按下的键 */
+
+        if (press & KEY1_MASK)
+        {
+            Sos_Start();                                /* K1：播一遍 SOS */
+        }
+
+        if (press & KEY2_MASK)
+        {
+            g_light_on  = (uint8_t)(g_light_on ? 0 : 1);
+            g_color_idx = 0;
+            g_frame_cnt = 0;
+            RGB_LoadColor(0);
+        }
+
+        g_key_now = raw;
     }
 }
 
-/*--------------------------- 十、换色渐变 ---------------------------*/
-#if USE_FADE
-static void RGB_Fade(uint8_t from, uint8_t to)
-{
-    int16_t r0 = ColorTable[from][0];
-    int16_t g0 = ColorTable[from][1];
-    int16_t b0 = ColorTable[from][2];
-    int16_t r1 = ColorTable[to][0];
-    int16_t g1 = ColorTable[to][1];
-    int16_t b1 = ColorTable[to][2];
-
-    uint8_t steps = FADE_MS / FADE_STEP_MS;
-    uint8_t i;
-
-    for (i = 1; i <= steps; i++)
-    {
-        RGB_Show((uint8_t)(r0 + (r1 - r0) * i / steps),
-                 (uint8_t)(g0 + (g1 - g0) * i / steps),
-                 (uint8_t)(b0 + (b1 - b0) * i / steps),
-                 FADE_STEP_MS);
-    }
-}
-#endif
-
-/*--------------------------- 十一、上电自检 ---------------------------*/
-#if BOOT_SELF_TEST
-static void RGB_SelfTest(void)
-{
-    uint8_t k;
-
-    RGB_Off(500);                           /* 先全灭 */
-
-    for (k = 0; k < 3; k++)                 /* 红闪 3 次：确认程序真的在跑 */
-    {
-        RGB_Show(255, 0, 0, 500);
-        RGB_Off(500);
-    }
-
-    RGB_Show(0, 255, 0, 1500);              /* 只亮绿 */
-    RGB_Show(0, 0, 255, 1500);              /* 只亮蓝 */
-    RGB_Show(255, 0, 0, 1500);              /* 只亮红 */
-    RGB_Off(300);
-}
-#endif
-
-/*--------------------------- 十二、主函数 ---------------------------*/
+/*--------------------------- 十三、主函数 ---------------------------*/
 int main(void)
 {
-    uint8_t i;
-
-    Beep_Init();            /* 蜂鸣器关掉 */
+    Beep_Init();            /* PA8 低电平，上电不响 */
     RGB_Init();             /* 三脚推挽输出，先全灭 */
-
-#if BOOT_SELF_TEST
-    RGB_SelfTest();
-#endif
+    Key_Init();             /* PA0 / PC13 输入，记下空闲电平 */
 
     while (1)
     {
-        for (i = 0; i < COLOR_COUNT; i++)
+        /* 一帧 PWM：K2 开着就输出当前色，关着就输出全黑（保证节奏和蜂鸣器不断） */
+        if (g_light_on)
         {
-            RGB_Show(ColorTable[i][0], ColorTable[i][1], ColorTable[i][2], HOLD_MS);
+            RGB_Frame(g_cur_r, g_cur_g, g_cur_b);
+        }
+        else
+        {
+            RGB_Frame(0, 0, 0);
+        }
 
-#if USE_FADE
-            RGB_Fade(i, (uint8_t)((i + 1) % COLOR_COUNT));
-#endif
+        /* SOS 节拍推进 */
+        Sos_Service();
+
+        /* 换色计时：750 帧 ≈ 1 秒 */
+        if (++g_frame_cnt >= FRAMES_PER_COLOR)
+        {
+            g_frame_cnt = 0;
+
+            if (g_light_on)
+            {
+                g_color_idx = (uint8_t)((g_color_idx + 1) % COLOR_COUNT);
+                RGB_LoadColor(g_color_idx);
+            }
+        }
+
+        /* 每 8 帧（≈10ms）扫一次按键 */
+        if (++g_key_div >= KEY_SCAN_FRAMES)
+        {
+            g_key_div = 0;
+            Key_Scan();
         }
     }
 }
 
-/*--------------------------- 十三、兼容 stm32f10x_it.c ---------------------------*/
+/*--------------------------- 十四、兼容 stm32f10x_it.c ---------------------------*/
 /* stm32f10x_it.c 的 SysTick_Handler 会调用它。本程序没有开 SysTick，
- * 留着只是为了工程能正常链接；以后要用 1ms 中断延时，直接在这里加计数即可。 */
+ * 留着只是为了工程能正常链接。 */
 void TimingDelay_Decrement(void)
 {
 }
