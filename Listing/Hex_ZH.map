@@ -16,6 +16,7 @@ Section Cross References
     startup_stm32f10x_hd.o(RESET) refers to stm32f10x_it.o(i.PendSV_Handler) for PendSV_Handler
     startup_stm32f10x_hd.o(RESET) refers to stm32f10x_it.o(i.SysTick_Handler) for SysTick_Handler
     startup_stm32f10x_hd.o(RESET) refers to stm32f10x_it.o(i.EXTI0_IRQHandler) for EXTI0_IRQHandler
+    startup_stm32f10x_hd.o(RESET) refers to stm32f10x_it.o(i.USART1_IRQHandler) for USART1_IRQHandler
     startup_stm32f10x_hd.o(RESET) refers to stm32f10x_it.o(i.EXTI15_10_IRQHandler) for EXTI15_10_IRQHandler
     startup_stm32f10x_hd.o(.text) refers to system_stm32f10x.o(i.SystemInit) for SystemInit
     startup_stm32f10x_hd.o(.text) refers to entry.o(.ARM.Collect$$$$00000000) for __main
@@ -46,6 +47,9 @@ Section Cross References
     stm32f10x_tim.o(i.TIM_TIxExternalClockConfig) refers to stm32f10x_tim.o(i.TI1_Config) for TI1_Config
     stm32f10x_tim.o(i.TIM_TIxExternalClockConfig) refers to stm32f10x_tim.o(i.TIM_SelectInputTrigger) for TIM_SelectInputTrigger
     stm32f10x_tim.o(i.TIM_TIxExternalClockConfig) refers to stm32f10x_tim.o(i.TI2_Config) for TI2_Config
+    stm32f10x_exti_1.o(i.USART_DeInit) refers to stm32f10x_rcc.o(i.RCC_APB2PeriphResetCmd) for RCC_APB2PeriphResetCmd
+    stm32f10x_exti_1.o(i.USART_DeInit) refers to stm32f10x_rcc.o(i.RCC_APB1PeriphResetCmd) for RCC_APB1PeriphResetCmd
+    stm32f10x_exti_1.o(i.USART_Init) refers to stm32f10x_rcc.o(i.RCC_GetClocksFreq) for RCC_GetClocksFreq
     main.o(i.Beep_Init) refers to stm32f10x_rcc.o(i.RCC_APB2PeriphClockCmd) for RCC_APB2PeriphClockCmd
     main.o(i.Beep_Init) refers to stm32f10x_gpio.o(i.GPIO_Init) for GPIO_Init
     main.o(i.Beep_Init) refers to stm32f10x_gpio.o(i.GPIO_ResetBits) for GPIO_ResetBits
@@ -83,14 +87,37 @@ Section Cross References
     main.o(i.Sos_Start) refers to main.o(.data) for .data
     main.o(i.SysTick_Init) refers to system_stm32f10x.o(.data) for SystemCoreClock
     main.o(i.TimingDelay_Decrement) refers to main.o(.data) for .data
+    main.o(i.USART1_Init) refers to stm32f10x_rcc.o(i.RCC_APB2PeriphClockCmd) for RCC_APB2PeriphClockCmd
+    main.o(i.USART1_Init) refers to stm32f10x_gpio.o(i.GPIO_Init) for GPIO_Init
+    main.o(i.USART1_Init) refers to stm32f10x_exti_1.o(i.USART_Init) for USART_Init
+    main.o(i.USART1_Init) refers to stm32f10x_exti_1.o(i.USART_ITConfig) for USART_ITConfig
+    main.o(i.USART1_Init) refers to misc.o(i.NVIC_Init) for NVIC_Init
+    main.o(i.USART1_Init) refers to stm32f10x_exti_1.o(i.USART_Cmd) for USART_Cmd
+    main.o(i.USART1_Init) refers to main.o(i.USART_SendBanner) for USART_SendBanner
+    main.o(i.USART_EchoOne) refers to main.o(i.USART_SendHexByte) for USART_SendHexByte
+    main.o(i.USART_SendBanner) refers to main.o(i.USART_SendString) for USART_SendString
+    main.o(i.USART_SendChar) refers to stm32f10x_exti_1.o(i.USART_GetFlagStatus) for USART_GetFlagStatus
+    main.o(i.USART_SendChar) refers to stm32f10x_exti_1.o(i.USART_SendData) for USART_SendData
+    main.o(i.USART_SendHexByte) refers to main.o(i.USART_SendChar) for USART_SendChar
+    main.o(i.USART_SendHexByte) refers to main.o(.constdata) for .constdata
+    main.o(i.USART_SendString) refers to main.o(i.USART_SendChar) for USART_SendChar
+    main.o(i.Usart_Banner_Service) refers to main.o(i.USART_SendBanner) for USART_SendBanner
+    main.o(i.Usart_Banner_Service) refers to main.o(.data) for .data
+    main.o(i.Usart_Echo_Service) refers to main.o(i.USART_EchoOne) for USART_EchoOne
+    main.o(i.Usart_Echo_Service) refers to main.o(.data) for .data
+    main.o(i.Usart_Rx_Handler) refers to stm32f10x_exti_1.o(i.USART_ReceiveData) for USART_ReceiveData
+    main.o(i.Usart_Rx_Handler) refers to main.o(.data) for .data
     main.o(i.main) refers to main.o(i.SysTick_Init) for SysTick_Init
     main.o(i.main) refers to main.o(i.Beep_Init) for Beep_Init
     main.o(i.main) refers to main.o(i.RGB_Init) for RGB_Init
     main.o(i.main) refers to main.o(i.Key_Init) for Key_Init
+    main.o(i.main) refers to main.o(i.USART1_Init) for USART1_Init
     main.o(i.main) refers to main.o(i.RGB_Frame) for RGB_Frame
     main.o(i.main) refers to main.o(i.Key_Process) for Key_Process
     main.o(i.main) refers to main.o(i.Sos_Service) for Sos_Service
     main.o(i.main) refers to main.o(i.Color_Service) for Color_Service
+    main.o(i.main) refers to main.o(i.Usart_Echo_Service) for Usart_Echo_Service
+    main.o(i.main) refers to main.o(i.Usart_Banner_Service) for Usart_Banner_Service
     main.o(i.main) refers to main.o(.data) for .data
     stm32f10x_it.o(i.EXTI0_IRQHandler) refers to stm32f10x_exti.o(i.EXTI_GetITStatus) for EXTI_GetITStatus
     stm32f10x_it.o(i.EXTI0_IRQHandler) refers to stm32f10x_exti.o(i.EXTI_ClearITPendingBit) for EXTI_ClearITPendingBit
@@ -99,6 +126,8 @@ Section Cross References
     stm32f10x_it.o(i.EXTI15_10_IRQHandler) refers to stm32f10x_exti.o(i.EXTI_ClearITPendingBit) for EXTI_ClearITPendingBit
     stm32f10x_it.o(i.EXTI15_10_IRQHandler) refers to main.o(i.Key_EXTI_Handler) for Key_EXTI_Handler
     stm32f10x_it.o(i.SysTick_Handler) refers to main.o(i.TimingDelay_Decrement) for TimingDelay_Decrement
+    stm32f10x_it.o(i.USART1_IRQHandler) refers to stm32f10x_exti_1.o(i.USART_GetITStatus) for USART_GetITStatus
+    stm32f10x_it.o(i.USART1_IRQHandler) refers to main.o(i.Usart_Rx_Handler) for Usart_Rx_Handler
     entry.o(.ARM.Collect$$$$00000000) refers (Special) to entry10a.o(.ARM.Collect$$$$0000000D) for __rt_final_cpp
     entry.o(.ARM.Collect$$$$00000000) refers (Special) to entry11a.o(.ARM.Collect$$$$0000000F) for __rt_final_exit
     entry.o(.ARM.Collect$$$$00000000) refers (Special) to entry7b.o(.ARM.Collect$$$$00000008) for _main_clock
@@ -150,7 +179,6 @@ Removing Unused input sections from the image.
     Removing stm32f10x_rcc.o(i.RCC_ClearITPendingBit), (12 bytes).
     Removing stm32f10x_rcc.o(i.RCC_ClockSecuritySystemCmd), (12 bytes).
     Removing stm32f10x_rcc.o(i.RCC_DeInit), (64 bytes).
-    Removing stm32f10x_rcc.o(i.RCC_GetClocksFreq), (172 bytes).
     Removing stm32f10x_rcc.o(i.RCC_GetFlagStatus), (48 bytes).
     Removing stm32f10x_rcc.o(i.RCC_GetITStatus), (20 bytes).
     Removing stm32f10x_rcc.o(i.RCC_GetSYSCLKSource), (16 bytes).
@@ -170,7 +198,6 @@ Removing Unused input sections from the image.
     Removing stm32f10x_rcc.o(i.RCC_SYSCLKConfig), (20 bytes).
     Removing stm32f10x_rcc.o(i.RCC_USBCLKConfig), (12 bytes).
     Removing stm32f10x_rcc.o(i.RCC_WaitForHSEStartUp), (48 bytes).
-    Removing stm32f10x_rcc.o(.data), (20 bytes).
     Removing stm32f10x_tim.o(i.TI1_Config), (116 bytes).
     Removing stm32f10x_tim.o(i.TI2_Config), (124 bytes).
     Removing stm32f10x_tim.o(i.TI3_Config), (120 bytes).
@@ -267,8 +294,30 @@ Removing Unused input sections from the image.
     Removing stm32f10x_exti.o(i.EXTI_GenerateSWInterrupt), (16 bytes).
     Removing stm32f10x_exti.o(i.EXTI_GetFlagStatus), (20 bytes).
     Removing stm32f10x_exti.o(i.EXTI_StructInit), (14 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_ClearFlag), (8 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_ClearITPendingBit), (16 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_ClockInit), (30 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_ClockStructInit), (12 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_DMACmd), (20 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_DeInit), (164 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_HalfDuplexCmd), (24 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_IrDACmd), (24 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_IrDAConfig), (16 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_LINBreakDetectLengthConfig), (16 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_LINCmd), (24 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_OneBitMethodCmd), (24 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_OverSampling8Cmd), (24 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_ReceiverWakeUpCmd), (24 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_SendBreak), (10 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_SetAddress), (16 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_SetGuardTime), (16 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_SetPrescaler), (16 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_SmartCardCmd), (24 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_SmartCardNACKCmd), (24 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_StructInit), (22 bytes).
+    Removing stm32f10x_exti_1.o(i.USART_WakeUpConfig), (16 bytes).
 
-147 unused section(s) (total 5502 bytes) removed from the image.
+167 unused section(s) (total 5880 bytes) removed from the image.
 
 ==============================================================================
 
@@ -278,19 +327,19 @@ Image Symbol Table
 
     Symbol Name                              Value     Ov Type        Size  Object(Section)
 
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry9a.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry2.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry11b.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry5.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry11a.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry10b.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry7a.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry7b.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry10a.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry8a.o ABSOLUTE
     ../clib/microlib/init/entry.s            0x00000000   Number         0  entry8b.o ABSOLUTE
     ../clib/microlib/init/entry.s            0x00000000   Number         0  entry9b.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry10a.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry2.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry8a.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry10b.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry7a.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry11a.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry5.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry7b.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry9a.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry11b.o ABSOLUTE
     ..\..\Libraries\CMSIS\core_cm3.c         0x00000000   Number         0  core_cm3.o ABSOLUTE
     ..\..\Libraries\CMSIS\startup\startup_stm32f10x_hd.s 0x00000000   Number         0  startup_stm32f10x_hd.o ABSOLUTE
     ..\..\Libraries\CMSIS\system_stm32f10x.c 0x00000000   Number         0  system_stm32f10x.o ABSOLUTE
@@ -299,6 +348,7 @@ Image Symbol Table
     ..\..\Libraries\FWlib\src\stm32f10x_gpio.c 0x00000000   Number         0  stm32f10x_gpio.o ABSOLUTE
     ..\..\Libraries\FWlib\src\stm32f10x_rcc.c 0x00000000   Number         0  stm32f10x_rcc.o ABSOLUTE
     ..\..\Libraries\FWlib\src\stm32f10x_tim.c 0x00000000   Number         0  stm32f10x_tim.o ABSOLUTE
+    ..\..\Libraries\FWlib\src\stm32f10x_usart.c 0x00000000   Number         0  stm32f10x_exti_1.o ABSOLUTE
     ..\..\User\main.c                        0x00000000   Number         0  main.o ABSOLUTE
     ..\..\User\stm32f10x_it.c                0x00000000   Number         0  stm32f10x_it.o ABSOLUTE
     ..\\..\\Libraries\\CMSIS\\core_cm3.c     0x00000000   Number         0  core_cm3.o ABSOLUTE
@@ -350,53 +400,88 @@ Image Symbol Table
     i.NVIC_PriorityGroupConfig               0x0800061c   Section        0  misc.o(i.NVIC_PriorityGroupConfig)
     i.PendSV_Handler                         0x08000630   Section        0  stm32f10x_it.o(i.PendSV_Handler)
     i.RCC_APB2PeriphClockCmd                 0x08000634   Section        0  stm32f10x_rcc.o(i.RCC_APB2PeriphClockCmd)
-    i.RGB_Frame                              0x08000650   Section        0  main.o(i.RGB_Frame)
-    RGB_Frame                                0x08000651   Thumb Code   104  main.o(i.RGB_Frame)
-    i.RGB_Init                               0x080006bc   Section        0  main.o(i.RGB_Init)
-    RGB_Init                                 0x080006bd   Thumb Code    48  main.o(i.RGB_Init)
-    i.RGB_LoadColor                          0x080006f0   Section        0  main.o(i.RGB_LoadColor)
-    RGB_LoadColor                            0x080006f1   Thumb Code    46  main.o(i.RGB_LoadColor)
-    i.SVC_Handler                            0x08000728   Section        0  stm32f10x_it.o(i.SVC_Handler)
-    i.SetSysClock                            0x0800072a   Section        0  system_stm32f10x.o(i.SetSysClock)
-    SetSysClock                              0x0800072b   Thumb Code     4  system_stm32f10x.o(i.SetSysClock)
-    i.SetSysClockTo72                        0x08000730   Section        0  system_stm32f10x.o(i.SetSysClockTo72)
-    SetSysClockTo72                          0x08000731   Thumb Code   166  system_stm32f10x.o(i.SetSysClockTo72)
-    i.Sos_Service                            0x080007e0   Section        0  main.o(i.Sos_Service)
-    Sos_Service                              0x080007e1   Thumb Code    60  main.o(i.Sos_Service)
-    i.Sos_Start                              0x08000824   Section        0  main.o(i.Sos_Start)
-    Sos_Start                                0x08000825   Thumb Code    18  main.o(i.Sos_Start)
-    i.SysTick_Handler                        0x0800083c   Section        0  stm32f10x_it.o(i.SysTick_Handler)
-    i.SysTick_Init                           0x08000840   Section        0  main.o(i.SysTick_Init)
-    SysTick_Init                             0x08000841   Thumb Code    46  main.o(i.SysTick_Init)
-    i.SystemInit                             0x08000878   Section        0  system_stm32f10x.o(i.SystemInit)
-    i.TimingDelay_Decrement                  0x080008c8   Section        0  main.o(i.TimingDelay_Decrement)
-    i.UsageFault_Handler                     0x080008d8   Section        0  stm32f10x_it.o(i.UsageFault_Handler)
-    i.__scatterload_copy                     0x080008da   Section       14  handlers.o(i.__scatterload_copy)
-    i.__scatterload_null                     0x080008e8   Section        2  handlers.o(i.__scatterload_null)
-    i.__scatterload_zeroinit                 0x080008ea   Section       14  handlers.o(i.__scatterload_zeroinit)
-    i.main                                   0x080008f8   Section        0  main.o(i.main)
-    .constdata                               0x08000938   Section       93  main.o(.constdata)
-    SosTable                                 0x08000938   Data          72  main.o(.constdata)
-    ColorTable                               0x08000980   Data          21  main.o(.constdata)
+    i.RCC_GetClocksFreq                      0x08000650   Section        0  stm32f10x_rcc.o(i.RCC_GetClocksFreq)
+    i.RGB_Frame                              0x080006fc   Section        0  main.o(i.RGB_Frame)
+    RGB_Frame                                0x080006fd   Thumb Code   104  main.o(i.RGB_Frame)
+    i.RGB_Init                               0x08000768   Section        0  main.o(i.RGB_Init)
+    RGB_Init                                 0x08000769   Thumb Code    48  main.o(i.RGB_Init)
+    i.RGB_LoadColor                          0x0800079c   Section        0  main.o(i.RGB_LoadColor)
+    RGB_LoadColor                            0x0800079d   Thumb Code    46  main.o(i.RGB_LoadColor)
+    i.SVC_Handler                            0x080007d4   Section        0  stm32f10x_it.o(i.SVC_Handler)
+    i.SetSysClock                            0x080007d6   Section        0  system_stm32f10x.o(i.SetSysClock)
+    SetSysClock                              0x080007d7   Thumb Code     4  system_stm32f10x.o(i.SetSysClock)
+    i.SetSysClockTo72                        0x080007dc   Section        0  system_stm32f10x.o(i.SetSysClockTo72)
+    SetSysClockTo72                          0x080007dd   Thumb Code   166  system_stm32f10x.o(i.SetSysClockTo72)
+    i.Sos_Service                            0x0800088c   Section        0  main.o(i.Sos_Service)
+    Sos_Service                              0x0800088d   Thumb Code    60  main.o(i.Sos_Service)
+    i.Sos_Start                              0x080008d0   Section        0  main.o(i.Sos_Start)
+    Sos_Start                                0x080008d1   Thumb Code    18  main.o(i.Sos_Start)
+    i.SysTick_Handler                        0x080008e8   Section        0  stm32f10x_it.o(i.SysTick_Handler)
+    i.SysTick_Init                           0x080008ec   Section        0  main.o(i.SysTick_Init)
+    SysTick_Init                             0x080008ed   Thumb Code    46  main.o(i.SysTick_Init)
+    i.SystemInit                             0x08000924   Section        0  system_stm32f10x.o(i.SystemInit)
+    i.TimingDelay_Decrement                  0x08000974   Section        0  main.o(i.TimingDelay_Decrement)
+    i.USART1_IRQHandler                      0x08000984   Section        0  stm32f10x_it.o(i.USART1_IRQHandler)
+    i.USART1_Init                            0x080009a4   Section        0  main.o(i.USART1_Init)
+    USART1_Init                              0x080009a5   Thumb Code   160  main.o(i.USART1_Init)
+    i.USART_Cmd                              0x08000a4c   Section        0  stm32f10x_exti_1.o(i.USART_Cmd)
+    i.USART_EchoOne                          0x08000a64   Section        0  main.o(i.USART_EchoOne)
+    USART_EchoOne                            0x08000a65   Thumb Code     4  main.o(i.USART_EchoOne)
+    i.USART_GetFlagStatus                    0x08000a68   Section        0  stm32f10x_exti_1.o(i.USART_GetFlagStatus)
+    i.USART_GetITStatus                      0x08000a76   Section        0  stm32f10x_exti_1.o(i.USART_GetITStatus)
+    i.USART_ITConfig                         0x08000ab6   Section        0  stm32f10x_exti_1.o(i.USART_ITConfig)
+    i.USART_Init                             0x08000aec   Section        0  stm32f10x_exti_1.o(i.USART_Init)
+    i.USART_ReceiveData                      0x08000ba8   Section        0  stm32f10x_exti_1.o(i.USART_ReceiveData)
+    i.USART_SendBanner                       0x08000bb0   Section        0  main.o(i.USART_SendBanner)
+    USART_SendBanner                         0x08000bb1   Thumb Code    24  main.o(i.USART_SendBanner)
+    i.USART_SendChar                         0x08000c38   Section        0  main.o(i.USART_SendChar)
+    USART_SendChar                           0x08000c39   Thumb Code    30  main.o(i.USART_SendChar)
+    i.USART_SendData                         0x08000c5c   Section        0  stm32f10x_exti_1.o(i.USART_SendData)
+    i.USART_SendHexByte                      0x08000c64   Section        0  main.o(i.USART_SendHexByte)
+    USART_SendHexByte                        0x08000c65   Thumb Code    42  main.o(i.USART_SendHexByte)
+    i.USART_SendString                       0x08000c94   Section        0  main.o(i.USART_SendString)
+    USART_SendString                         0x08000c95   Thumb Code    20  main.o(i.USART_SendString)
+    i.UsageFault_Handler                     0x08000ca8   Section        0  stm32f10x_it.o(i.UsageFault_Handler)
+    i.Usart_Banner_Service                   0x08000cac   Section        0  main.o(i.Usart_Banner_Service)
+    Usart_Banner_Service                     0x08000cad   Thumb Code    26  main.o(i.Usart_Banner_Service)
+    i.Usart_Echo_Service                     0x08000ccc   Section        0  main.o(i.Usart_Echo_Service)
+    Usart_Echo_Service                       0x08000ccd   Thumb Code    32  main.o(i.Usart_Echo_Service)
+    i.Usart_Rx_Handler                       0x08000cf0   Section        0  main.o(i.Usart_Rx_Handler)
+    i.__scatterload_copy                     0x08000d20   Section       14  handlers.o(i.__scatterload_copy)
+    i.__scatterload_null                     0x08000d2e   Section        2  handlers.o(i.__scatterload_null)
+    i.__scatterload_zeroinit                 0x08000d30   Section       14  handlers.o(i.__scatterload_zeroinit)
+    i.main                                   0x08000d40   Section        0  main.o(i.main)
+    .constdata                               0x08000d8c   Section      110  main.o(.constdata)
+    SosTable                                 0x08000d8c   Data          72  main.o(.constdata)
+    ColorTable                               0x08000dd4   Data          21  main.o(.constdata)
+    hexTab                                   0x08000de9   Data          17  main.o(.constdata)
     .data                                    0x20000000   Section       20  system_stm32f10x.o(.data)
-    .data                                    0x20000014   Section       36  main.o(.data)
-    g_light_on                               0x20000016   Data           1  main.o(.data)
-    g_color_idx                              0x20000017   Data           1  main.o(.data)
-    g_cur_r                                  0x20000018   Data           1  main.o(.data)
-    g_cur_g                                  0x20000019   Data           1  main.o(.data)
-    g_cur_b                                  0x2000001a   Data           1  main.o(.data)
-    g_beep_on                                0x2000001b   Data           1  main.o(.data)
-    g_beep_div                               0x2000001c   Data           1  main.o(.data)
-    g_beep_level                             0x2000001d   Data           1  main.o(.data)
-    g_sos_run                                0x2000001e   Data           1  main.o(.data)
-    g_sos_idx                                0x2000001f   Data           1  main.o(.data)
-    g_idle_k1                                0x20000020   Data           1  main.o(.data)
-    g_idle_k2                                0x20000021   Data           1  main.o(.data)
-    g_color_t0                               0x20000028   Data           4  main.o(.data)
-    g_sos_t0                                 0x2000002c   Data           4  main.o(.data)
-    g_k1_last                                0x20000030   Data           4  main.o(.data)
-    g_k2_last                                0x20000034   Data           4  main.o(.data)
-    STACK                                    0x20000038   Section     1024  startup_stm32f10x_hd.o(STACK)
+    .data                                    0x20000014   Section       20  stm32f10x_rcc.o(.data)
+    ADCPrescTable                            0x20000014   Data           4  stm32f10x_rcc.o(.data)
+    APBAHBPrescTable                         0x20000018   Data          16  stm32f10x_rcc.o(.data)
+    .data                                    0x20000028   Section       48  main.o(.data)
+    g_light_on                               0x2000002a   Data           1  main.o(.data)
+    g_color_idx                              0x2000002b   Data           1  main.o(.data)
+    g_cur_r                                  0x2000002c   Data           1  main.o(.data)
+    g_cur_g                                  0x2000002d   Data           1  main.o(.data)
+    g_cur_b                                  0x2000002e   Data           1  main.o(.data)
+    g_beep_on                                0x2000002f   Data           1  main.o(.data)
+    g_beep_div                               0x20000030   Data           1  main.o(.data)
+    g_beep_level                             0x20000031   Data           1  main.o(.data)
+    g_sos_run                                0x20000032   Data           1  main.o(.data)
+    g_sos_idx                                0x20000033   Data           1  main.o(.data)
+    g_idle_k1                                0x20000034   Data           1  main.o(.data)
+    g_idle_k2                                0x20000035   Data           1  main.o(.data)
+    g_rx_ch                                  0x20000036   Data           1  main.o(.data)
+    g_rx_flag                                0x20000037   Data           1  main.o(.data)
+    g_color_t0                               0x2000003c   Data           4  main.o(.data)
+    g_sos_t0                                 0x20000040   Data           4  main.o(.data)
+    g_k1_last                                0x20000044   Data           4  main.o(.data)
+    g_k2_last                                0x20000048   Data           4  main.o(.data)
+    g_rx_ms                                  0x2000004c   Data           4  main.o(.data)
+    g_rx_total                               0x20000050   Data           4  main.o(.data)
+    g_rx_merged                              0x20000054   Data           4  main.o(.data)
+    STACK                                    0x20000058   Section     1024  startup_stm32f10x_hd.o(STACK)
 
     Global Symbols
 
@@ -473,7 +558,6 @@ Image Symbol Table
     TIM8_UP_IRQHandler                       0x0800015f   Thumb Code     0  startup_stm32f10x_hd.o(.text)
     UART4_IRQHandler                         0x0800015f   Thumb Code     0  startup_stm32f10x_hd.o(.text)
     UART5_IRQHandler                         0x0800015f   Thumb Code     0  startup_stm32f10x_hd.o(.text)
-    USART1_IRQHandler                        0x0800015f   Thumb Code     0  startup_stm32f10x_hd.o(.text)
     USART2_IRQHandler                        0x0800015f   Thumb Code     0  startup_stm32f10x_hd.o(.text)
     USART3_IRQHandler                        0x0800015f   Thumb Code     0  startup_stm32f10x_hd.o(.text)
     USBWakeUp_IRQHandler                     0x0800015f   Thumb Code     0  startup_stm32f10x_hd.o(.text)
@@ -502,23 +586,33 @@ Image Symbol Table
     NVIC_PriorityGroupConfig                 0x0800061d   Thumb Code    10  misc.o(i.NVIC_PriorityGroupConfig)
     PendSV_Handler                           0x08000631   Thumb Code     2  stm32f10x_it.o(i.PendSV_Handler)
     RCC_APB2PeriphClockCmd                   0x08000635   Thumb Code    22  stm32f10x_rcc.o(i.RCC_APB2PeriphClockCmd)
-    SVC_Handler                              0x08000729   Thumb Code     2  stm32f10x_it.o(i.SVC_Handler)
-    SysTick_Handler                          0x0800083d   Thumb Code     4  stm32f10x_it.o(i.SysTick_Handler)
-    SystemInit                               0x08000879   Thumb Code    64  system_stm32f10x.o(i.SystemInit)
-    TimingDelay_Decrement                    0x080008c9   Thumb Code    10  main.o(i.TimingDelay_Decrement)
-    UsageFault_Handler                       0x080008d9   Thumb Code     2  stm32f10x_it.o(i.UsageFault_Handler)
-    __scatterload_copy                       0x080008db   Thumb Code    14  handlers.o(i.__scatterload_copy)
-    __scatterload_null                       0x080008e9   Thumb Code     2  handlers.o(i.__scatterload_null)
-    __scatterload_zeroinit                   0x080008eb   Thumb Code    14  handlers.o(i.__scatterload_zeroinit)
-    main                                     0x080008f9   Thumb Code    58  main.o(i.main)
-    Region$$Table$$Base                      0x08000998   Number         0  anon$$obj.o(Region$$Table)
-    Region$$Table$$Limit                     0x080009b8   Number         0  anon$$obj.o(Region$$Table)
+    RCC_GetClocksFreq                        0x08000651   Thumb Code   154  stm32f10x_rcc.o(i.RCC_GetClocksFreq)
+    SVC_Handler                              0x080007d5   Thumb Code     2  stm32f10x_it.o(i.SVC_Handler)
+    SysTick_Handler                          0x080008e9   Thumb Code     4  stm32f10x_it.o(i.SysTick_Handler)
+    SystemInit                               0x08000925   Thumb Code    64  system_stm32f10x.o(i.SystemInit)
+    TimingDelay_Decrement                    0x08000975   Thumb Code    10  main.o(i.TimingDelay_Decrement)
+    USART1_IRQHandler                        0x08000985   Thumb Code    26  stm32f10x_it.o(i.USART1_IRQHandler)
+    USART_Cmd                                0x08000a4d   Thumb Code    24  stm32f10x_exti_1.o(i.USART_Cmd)
+    USART_GetFlagStatus                      0x08000a69   Thumb Code    14  stm32f10x_exti_1.o(i.USART_GetFlagStatus)
+    USART_GetITStatus                        0x08000a77   Thumb Code    64  stm32f10x_exti_1.o(i.USART_GetITStatus)
+    USART_ITConfig                           0x08000ab7   Thumb Code    54  stm32f10x_exti_1.o(i.USART_ITConfig)
+    USART_Init                               0x08000aed   Thumb Code   182  stm32f10x_exti_1.o(i.USART_Init)
+    USART_ReceiveData                        0x08000ba9   Thumb Code     8  stm32f10x_exti_1.o(i.USART_ReceiveData)
+    USART_SendData                           0x08000c5d   Thumb Code     8  stm32f10x_exti_1.o(i.USART_SendData)
+    UsageFault_Handler                       0x08000ca9   Thumb Code     2  stm32f10x_it.o(i.UsageFault_Handler)
+    Usart_Rx_Handler                         0x08000cf1   Thumb Code    40  main.o(i.Usart_Rx_Handler)
+    __scatterload_copy                       0x08000d21   Thumb Code    14  handlers.o(i.__scatterload_copy)
+    __scatterload_null                       0x08000d2f   Thumb Code     2  handlers.o(i.__scatterload_null)
+    __scatterload_zeroinit                   0x08000d31   Thumb Code    14  handlers.o(i.__scatterload_zeroinit)
+    main                                     0x08000d41   Thumb Code    70  main.o(i.main)
+    Region$$Table$$Base                      0x08000dfc   Number         0  anon$$obj.o(Region$$Table)
+    Region$$Table$$Limit                     0x08000e1c   Number         0  anon$$obj.o(Region$$Table)
     SystemCoreClock                          0x20000000   Data           4  system_stm32f10x.o(.data)
     AHBPrescTable                            0x20000004   Data          16  system_stm32f10x.o(.data)
-    g_evt_k1                                 0x20000014   Data           1  main.o(.data)
-    g_evt_k2                                 0x20000015   Data           1  main.o(.data)
-    g_ms                                     0x20000024   Data           4  main.o(.data)
-    __initial_sp                             0x20000438   Data           0  startup_stm32f10x_hd.o(STACK)
+    g_evt_k1                                 0x20000028   Data           1  main.o(.data)
+    g_evt_k2                                 0x20000029   Data           1  main.o(.data)
+    g_ms                                     0x20000038   Data           4  main.o(.data)
+    __initial_sp                             0x20000458   Data           0  startup_stm32f10x_hd.o(STACK)
 
 
 
@@ -528,33 +622,33 @@ Memory Map of the image
 
   Image Entry point : 0x08000131
 
-  Load Region LR_IROM1 (Base: 0x08000000, Size: 0x000009f0, Max: 0x00080000, ABSOLUTE)
+  Load Region LR_IROM1 (Base: 0x08000000, Size: 0x00000e74, Max: 0x00080000, ABSOLUTE)
 
-    Execution Region ER_IROM1 (Base: 0x08000000, Size: 0x000009b8, Max: 0x00080000, ABSOLUTE)
+    Execution Region ER_IROM1 (Base: 0x08000000, Size: 0x00000e1c, Max: 0x00080000, ABSOLUTE)
 
     Base Addr    Size         Type   Attr      Idx    E Section Name        Object
 
     0x08000000   0x00000130   Data   RO            3    RESET               startup_stm32f10x_hd.o
-    0x08000130   0x00000000   Code   RO         1260  * .ARM.Collect$$$$00000000  mc_w.l(entry.o)
-    0x08000130   0x00000004   Code   RO         1263    .ARM.Collect$$$$00000001  mc_w.l(entry2.o)
-    0x08000134   0x00000004   Code   RO         1266    .ARM.Collect$$$$00000004  mc_w.l(entry5.o)
-    0x08000138   0x00000000   Code   RO         1268    .ARM.Collect$$$$00000008  mc_w.l(entry7b.o)
-    0x08000138   0x00000000   Code   RO         1270    .ARM.Collect$$$$0000000A  mc_w.l(entry8b.o)
-    0x08000138   0x00000008   Code   RO         1271    .ARM.Collect$$$$0000000B  mc_w.l(entry9a.o)
-    0x08000140   0x00000000   Code   RO         1273    .ARM.Collect$$$$0000000D  mc_w.l(entry10a.o)
-    0x08000140   0x00000000   Code   RO         1275    .ARM.Collect$$$$0000000F  mc_w.l(entry11a.o)
-    0x08000140   0x00000004   Code   RO         1264    .ARM.Collect$$$$00002712  mc_w.l(entry2.o)
+    0x08000130   0x00000000   Code   RO         1492  * .ARM.Collect$$$$00000000  mc_w.l(entry.o)
+    0x08000130   0x00000004   Code   RO         1495    .ARM.Collect$$$$00000001  mc_w.l(entry2.o)
+    0x08000134   0x00000004   Code   RO         1498    .ARM.Collect$$$$00000004  mc_w.l(entry5.o)
+    0x08000138   0x00000000   Code   RO         1500    .ARM.Collect$$$$00000008  mc_w.l(entry7b.o)
+    0x08000138   0x00000000   Code   RO         1502    .ARM.Collect$$$$0000000A  mc_w.l(entry8b.o)
+    0x08000138   0x00000008   Code   RO         1503    .ARM.Collect$$$$0000000B  mc_w.l(entry9a.o)
+    0x08000140   0x00000000   Code   RO         1505    .ARM.Collect$$$$0000000D  mc_w.l(entry10a.o)
+    0x08000140   0x00000000   Code   RO         1507    .ARM.Collect$$$$0000000F  mc_w.l(entry11a.o)
+    0x08000140   0x00000004   Code   RO         1496    .ARM.Collect$$$$00002712  mc_w.l(entry2.o)
     0x08000144   0x00000024   Code   RO            4    .text               startup_stm32f10x_hd.o
-    0x08000168   0x00000024   Code   RO         1277    .text               mc_w.l(init.o)
-    0x0800018c   0x00000040   Code   RO         1093    i.Beep_Init         main.o
-    0x080001cc   0x00000050   Code   RO         1094    i.Beep_Tick         main.o
-    0x0800021c   0x00000002   Code   RO         1185    i.BusFault_Handler  stm32f10x_it.o
+    0x08000168   0x00000024   Code   RO         1509    .text               mc_w.l(init.o)
+    0x0800018c   0x00000040   Code   RO         1273    i.Beep_Init         main.o
+    0x080001cc   0x00000050   Code   RO         1274    i.Beep_Tick         main.o
+    0x0800021c   0x00000002   Code   RO         1411    i.BusFault_Handler  stm32f10x_it.o
     0x0800021e   0x00000002   PAD
-    0x08000220   0x00000034   Code   RO         1095    i.Color_Service     main.o
-    0x08000254   0x00000002   Code   RO         1186    i.DebugMon_Handler  stm32f10x_it.o
-    0x08000256   0x0000001c   Code   RO         1096    i.Delay_us          main.o
-    0x08000272   0x0000001e   Code   RO         1187    i.EXTI0_IRQHandler  stm32f10x_it.o
-    0x08000290   0x00000022   Code   RO         1188    i.EXTI15_10_IRQHandler  stm32f10x_it.o
+    0x08000220   0x00000034   Code   RO         1275    i.Color_Service     main.o
+    0x08000254   0x00000002   Code   RO         1412    i.DebugMon_Handler  stm32f10x_it.o
+    0x08000256   0x0000001c   Code   RO         1276    i.Delay_us          main.o
+    0x08000272   0x0000001e   Code   RO         1413    i.EXTI0_IRQHandler  stm32f10x_it.o
+    0x08000290   0x00000022   Code   RO         1414    i.EXTI15_10_IRQHandler  stm32f10x_it.o
     0x080002b2   0x00000002   PAD
     0x080002b4   0x0000000c   Code   RO         1040    i.EXTI_ClearITPendingBit  stm32f10x_exti.o
     0x080002c0   0x00000020   Code   RO         1044    i.EXTI_GetITStatus  stm32f10x_exti.o
@@ -564,48 +658,69 @@ Memory Map of the image
     0x08000422   0x0000000e   Code   RO          187    i.GPIO_ReadInputDataBit  stm32f10x_gpio.o
     0x08000430   0x00000004   Code   RO          190    i.GPIO_ResetBits    stm32f10x_gpio.o
     0x08000434   0x00000004   Code   RO          191    i.GPIO_SetBits      stm32f10x_gpio.o
-    0x08000438   0x00000002   Code   RO         1189    i.HardFault_Handler  stm32f10x_it.o
+    0x08000438   0x00000002   Code   RO         1415    i.HardFault_Handler  stm32f10x_it.o
     0x0800043a   0x00000002   PAD
-    0x0800043c   0x00000060   Code   RO         1097    i.Key_EXTI_Handler  main.o
-    0x0800049c   0x000000e0   Code   RO         1098    i.Key_Init          main.o
-    0x0800057c   0x00000038   Code   RO         1099    i.Key_Process       main.o
-    0x080005b4   0x00000002   Code   RO         1190    i.MemManage_Handler  stm32f10x_it.o
-    0x080005b6   0x00000002   Code   RO         1191    i.NMI_Handler       stm32f10x_it.o
+    0x0800043c   0x00000060   Code   RO         1277    i.Key_EXTI_Handler  main.o
+    0x0800049c   0x000000e0   Code   RO         1278    i.Key_Init          main.o
+    0x0800057c   0x00000038   Code   RO         1279    i.Key_Process       main.o
+    0x080005b4   0x00000002   Code   RO         1416    i.MemManage_Handler  stm32f10x_it.o
+    0x080005b6   0x00000002   Code   RO         1417    i.NMI_Handler       stm32f10x_it.o
     0x080005b8   0x00000064   Code   RO          137    i.NVIC_Init         misc.o
     0x0800061c   0x00000014   Code   RO          138    i.NVIC_PriorityGroupConfig  misc.o
-    0x08000630   0x00000002   Code   RO         1192    i.PendSV_Handler    stm32f10x_it.o
+    0x08000630   0x00000002   Code   RO         1418    i.PendSV_Handler    stm32f10x_it.o
     0x08000632   0x00000002   PAD
     0x08000634   0x0000001c   Code   RO          295    i.RCC_APB2PeriphClockCmd  stm32f10x_rcc.o
-    0x08000650   0x0000006c   Code   RO         1100    i.RGB_Frame         main.o
-    0x080006bc   0x00000034   Code   RO         1101    i.RGB_Init          main.o
-    0x080006f0   0x00000038   Code   RO         1102    i.RGB_LoadColor     main.o
-    0x08000728   0x00000002   Code   RO         1193    i.SVC_Handler       stm32f10x_it.o
-    0x0800072a   0x00000004   Code   RO           24    i.SetSysClock       system_stm32f10x.o
-    0x0800072e   0x00000002   PAD
-    0x08000730   0x000000b0   Code   RO           25    i.SetSysClockTo72   system_stm32f10x.o
-    0x080007e0   0x00000044   Code   RO         1103    i.Sos_Service       main.o
-    0x08000824   0x00000018   Code   RO         1104    i.Sos_Start         main.o
-    0x0800083c   0x00000004   Code   RO         1194    i.SysTick_Handler   stm32f10x_it.o
-    0x08000840   0x00000038   Code   RO         1105    i.SysTick_Init      main.o
-    0x08000878   0x00000050   Code   RO           27    i.SystemInit        system_stm32f10x.o
-    0x080008c8   0x00000010   Code   RO         1106    i.TimingDelay_Decrement  main.o
-    0x080008d8   0x00000002   Code   RO         1195    i.UsageFault_Handler  stm32f10x_it.o
-    0x080008da   0x0000000e   Code   RO         1281    i.__scatterload_copy  mc_w.l(handlers.o)
-    0x080008e8   0x00000002   Code   RO         1282    i.__scatterload_null  mc_w.l(handlers.o)
-    0x080008ea   0x0000000e   Code   RO         1283    i.__scatterload_zeroinit  mc_w.l(handlers.o)
-    0x080008f8   0x00000040   Code   RO         1107    i.main              main.o
-    0x08000938   0x0000005d   Data   RO         1108    .constdata          main.o
-    0x08000995   0x00000003   PAD
-    0x08000998   0x00000020   Data   RO         1279    Region$$Table       anon$$obj.o
+    0x08000650   0x000000ac   Code   RO          303    i.RCC_GetClocksFreq  stm32f10x_rcc.o
+    0x080006fc   0x0000006c   Code   RO         1280    i.RGB_Frame         main.o
+    0x08000768   0x00000034   Code   RO         1281    i.RGB_Init          main.o
+    0x0800079c   0x00000038   Code   RO         1282    i.RGB_LoadColor     main.o
+    0x080007d4   0x00000002   Code   RO         1419    i.SVC_Handler       stm32f10x_it.o
+    0x080007d6   0x00000004   Code   RO           24    i.SetSysClock       system_stm32f10x.o
+    0x080007da   0x00000002   PAD
+    0x080007dc   0x000000b0   Code   RO           25    i.SetSysClockTo72   system_stm32f10x.o
+    0x0800088c   0x00000044   Code   RO         1283    i.Sos_Service       main.o
+    0x080008d0   0x00000018   Code   RO         1284    i.Sos_Start         main.o
+    0x080008e8   0x00000004   Code   RO         1420    i.SysTick_Handler   stm32f10x_it.o
+    0x080008ec   0x00000038   Code   RO         1285    i.SysTick_Init      main.o
+    0x08000924   0x00000050   Code   RO           27    i.SystemInit        system_stm32f10x.o
+    0x08000974   0x00000010   Code   RO         1286    i.TimingDelay_Decrement  main.o
+    0x08000984   0x00000020   Code   RO         1421    i.USART1_IRQHandler  stm32f10x_it.o
+    0x080009a4   0x000000a8   Code   RO         1287    i.USART1_Init       main.o
+    0x08000a4c   0x00000018   Code   RO         1097    i.USART_Cmd         stm32f10x_exti_1.o
+    0x08000a64   0x00000004   Code   RO         1288    i.USART_EchoOne     main.o
+    0x08000a68   0x0000000e   Code   RO         1100    i.USART_GetFlagStatus  stm32f10x_exti_1.o
+    0x08000a76   0x00000040   Code   RO         1101    i.USART_GetITStatus  stm32f10x_exti_1.o
+    0x08000ab6   0x00000036   Code   RO         1103    i.USART_ITConfig    stm32f10x_exti_1.o
+    0x08000aec   0x000000bc   Code   RO         1104    i.USART_Init        stm32f10x_exti_1.o
+    0x08000ba8   0x00000008   Code   RO         1111    i.USART_ReceiveData  stm32f10x_exti_1.o
+    0x08000bb0   0x00000088   Code   RO         1289    i.USART_SendBanner  main.o
+    0x08000c38   0x00000024   Code   RO         1290    i.USART_SendChar    main.o
+    0x08000c5c   0x00000008   Code   RO         1114    i.USART_SendData    stm32f10x_exti_1.o
+    0x08000c64   0x00000030   Code   RO         1291    i.USART_SendHexByte  main.o
+    0x08000c94   0x00000014   Code   RO         1292    i.USART_SendString  main.o
+    0x08000ca8   0x00000002   Code   RO         1422    i.UsageFault_Handler  stm32f10x_it.o
+    0x08000caa   0x00000002   PAD
+    0x08000cac   0x00000020   Code   RO         1293    i.Usart_Banner_Service  main.o
+    0x08000ccc   0x00000024   Code   RO         1294    i.Usart_Echo_Service  main.o
+    0x08000cf0   0x00000030   Code   RO         1295    i.Usart_Rx_Handler  main.o
+    0x08000d20   0x0000000e   Code   RO         1513    i.__scatterload_copy  mc_w.l(handlers.o)
+    0x08000d2e   0x00000002   Code   RO         1514    i.__scatterload_null  mc_w.l(handlers.o)
+    0x08000d30   0x0000000e   Code   RO         1515    i.__scatterload_zeroinit  mc_w.l(handlers.o)
+    0x08000d3e   0x00000002   PAD
+    0x08000d40   0x0000004c   Code   RO         1296    i.main              main.o
+    0x08000d8c   0x0000006e   Data   RO         1297    .constdata          main.o
+    0x08000dfa   0x00000002   PAD
+    0x08000dfc   0x00000020   Data   RO         1511    Region$$Table       anon$$obj.o
 
 
-    Execution Region RW_IRAM1 (Base: 0x20000000, Size: 0x00000438, Max: 0x00010000, ABSOLUTE)
+    Execution Region RW_IRAM1 (Base: 0x20000000, Size: 0x00000458, Max: 0x00010000, ABSOLUTE)
 
     Base Addr    Size         Type   Attr      Idx    E Section Name        Object
 
     0x20000000   0x00000014   Data   RW           28    .data               system_stm32f10x.o
-    0x20000014   0x00000024   Data   RW         1109    .data               main.o
-    0x20000038   0x00000400   Zero   RW            1    STACK               startup_stm32f10x_hd.o
+    0x20000014   0x00000014   Data   RW          323    .data               stm32f10x_rcc.o
+    0x20000028   0x00000030   Data   RW         1298    .data               main.o
+    0x20000058   0x00000400   Zero   RW            1    STACK               startup_stm32f10x_hd.o
 
 
 ==============================================================================
@@ -616,19 +731,20 @@ Image component sizes
       Code (inc. data)   RO Data    RW Data    ZI Data      Debug   Object Name
 
          0          0          0          0          0       4504   core_cm3.o
-      1044        104         93         36          0      24258   main.o
+      1584        254        110         48          0      28941   main.o
        120         14          0          0          0       1599   misc.o
         36          8        304          0       1024        864   startup_stm32f10x_hd.o
        160         16          0          0          0       2260   stm32f10x_exti.o
+       360          6          0          0          0       6489   stm32f10x_exti_1.o
        228          6          0          0          0       4390   stm32f10x_gpio.o
-        84          0          0          0          0       4880   stm32f10x_it.o
-        28          6          0          0          0        597   stm32f10x_rcc.o
-       260         26          0         20          0     217665   system_stm32f10x.o
+       116          6          0          0          0       5384   stm32f10x_it.o
+       200         24          0         20          0       4041   stm32f10x_rcc.o
+       260         26          0         20          0     232493   system_stm32f10x.o
 
     ----------------------------------------------------------------------
-      1970        180        432         56       1024     261017   Object Totals
+      3076        360        448         88       1024     290965   Object Totals
          0          0         32          0          0          0   (incl. Generated)
-        10          0          3          0          0          0   (incl. Padding)
+        12          0          2          0          0          0   (incl. Padding)
 
     ----------------------------------------------------------------------
 
@@ -646,8 +762,8 @@ Image component sizes
         36          8          0          0          0         68   init.o
 
     ----------------------------------------------------------------------
-        86         16          0          0          0         68   Library Totals
-         0          0          0          0          0          0   (incl. Padding)
+        88         16          0          0          0         68   Library Totals
+         2          0          0          0          0          0   (incl. Padding)
 
     ----------------------------------------------------------------------
 
@@ -656,7 +772,7 @@ Image component sizes
         86         16          0          0          0         68   mc_w.l
 
     ----------------------------------------------------------------------
-        86         16          0          0          0         68   Library Totals
+        88         16          0          0          0         68   Library Totals
 
     ----------------------------------------------------------------------
 
@@ -665,15 +781,15 @@ Image component sizes
 
       Code (inc. data)   RO Data    RW Data    ZI Data      Debug   
 
-      2056        196        432         56       1024     259365   Grand Totals
-      2056        196        432         56       1024     259365   ELF Image Totals
-      2056        196        432         56          0          0   ROM Totals
+      3164        376        448         88       1024     288429   Grand Totals
+      3164        376        448         88       1024     288429   ELF Image Totals
+      3164        376        448         88          0          0   ROM Totals
 
 ==============================================================================
 
-    Total RO  Size (Code + RO Data)                 2488 (   2.43kB)
-    Total RW  Size (RW Data + ZI Data)              1080 (   1.05kB)
-    Total ROM Size (Code + RO Data + RW Data)       2544 (   2.48kB)
+    Total RO  Size (Code + RO Data)                 3612 (   3.53kB)
+    Total RW  Size (RW Data + ZI Data)              1112 (   1.09kB)
+    Total ROM Size (Code + RO Data + RW Data)       3700 (   3.61kB)
 
 ==============================================================================
 

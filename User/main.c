@@ -5,6 +5,9 @@
  *           · K1（PA0 / EXTI0）按一下 → 蜂鸣器自动播一遍 SOS（…———…），播完自己停
  *           · K2（PC13 / EXTI13）按一下 → 七色灯亮；再按一下 → 全灭
  *           七色循环：红 → 橙 → 黄 → 绿 → 青 → 蓝 → 紫，每色 1 秒，硬切换无渐变。
+ *           · 串口 USART1（PA9/PA10，115200-8-N-1）：上电先打印提示，
+ *             之后输入一个字符就回它的十六进制值（两位大写，如 'A' 回 41）；
+ *             一次输入多个字符只回最后一位
  *
  * 中断机制说明（和上一版的区别）：
  *   上一版是"主循环里不停读引脚"（轮询）。
@@ -422,13 +425,221 @@ static void Color_Service(void)
     }
 }
 
-/*--------------------------- 十四、主函数 ---------------------------*/
+/*--------------------------- 十四、串口 USART1：字符回显 ---------------------------*/
+#define USART_PORT          USART1
+#define USART_CLK           RCC_APB2Periph_USART1
+#define USART_GPIO_CLK      RCC_APB2Periph_GPIOA
+#define USART_TX_PIN        GPIO_Pin_9      /* PA9  → USART1_TX */
+#define USART_RX_PIN        GPIO_Pin_10     /* PA10 → USART1_RX */
+#define USART_BAUDRATE      115200
+
+/* 回显格式：0 = 原字符，1 = 十六进制（'A'→41），2 = 十进制数值（'A'→65） */
+#define ECHO_FORMAT         1
+
+/* 单字符回显：只保留最后一次收到的那个字符，串着发也只回最后一位 */
+static volatile char     g_rx_ch    = 0;   /* 最后一次收到的字符 */
+static volatile uint8_t  g_rx_flag  = 0;   /* 1 = 有一个待回显的字符 */
+static volatile uint32_t g_rx_ms    = 0;   /* 最后一个字符到达的时刻 */
+static volatile uint32_t g_rx_total = 0;   /* 一共收到多少字节 */
+static volatile uint32_t g_rx_merged = 0;  /* 有多少次是"多字符合成一次" */
+
+/* 阻塞发一个字符：只在初始化打印提示时用 */
+static void USART_SendChar(char c)
+{
+    while (USART_GetFlagStatus(USART_PORT, USART_FLAG_TXE) == RESET)
+    {
+    }
+
+    USART_SendData(USART_PORT, (uint16_t)(uint8_t)c);
+}
+
+/* 阻塞发一个字符串：上电 banner 用，进了主循环就不再调用 */
+static void USART_SendString(const char *s)
+{
+    while (*s != '\0')
+    {
+        USART_SendChar(*s);
+        s++;
+    }
+}
+
+/* 以十六进制回显一个字节：两位大写 + 回车换行，比如 'A' 回 "41" */
+static void USART_SendHexByte(uint8_t v)
+{
+    static const char hexTab[] = "0123456789ABCDEF";
+
+    USART_SendChar(hexTab[(v >> 4) & 0x0F]);
+    USART_SendChar(hexTab[v & 0x0F]);
+    USART_SendChar('\r');
+    USART_SendChar('\n');
+}
+
+/* 以十进制回显一个字节的数值：'5' 回 "53"，'A' 回 "65" */
+static void USART_SendDecByte(uint8_t v)
+{
+    char    buf[4];
+    uint8_t n = 0;
+    uint8_t i;
+
+    if (v >= 100)
+    {
+        buf[n] = (char)('0' + v / 100);
+        n++;
+        v = (uint8_t)(v % 100);
+    }
+
+    if ((n != 0) || (v >= 10))
+    {
+        buf[n] = (char)('0' + v / 10);
+        n++;
+        v = (uint8_t)(v % 10);
+    }
+
+    buf[n] = (char)('0' + v);
+    n++;
+
+    for (i = 0; i < n; i++)
+    {
+        USART_SendChar(buf[i]);
+    }
+
+    USART_SendChar('\r');
+    USART_SendChar('\n');
+}
+
+/* 提示语：上电打一次，之后空闲满 5 秒再补一次，保证任何时候打开串口都能看到 */
+#define BANNER_IDLE_MS      5000
+
+/* 按 ECHO_FORMAT 选格式，把这一位发出去 */
+static void USART_EchoOne(char ch)
+{
+    uint8_t v = (uint8_t)ch;
+
+    if (ECHO_FORMAT == 0)
+    {
+        USART_SendChar(ch);
+        USART_SendChar('\r');
+        USART_SendChar('\n');
+    }
+    else if (ECHO_FORMAT == 1)
+    {
+        USART_SendHexByte(v);
+    }
+    else
+    {
+        USART_SendDecByte(v);
+    }
+}
+
+static void USART_SendBanner(void)
+{
+    USART_SendString("=== STM32F103 USART1 RXNE interrupt echo ===\r\n");
+    USART_SendString("Baud 115200 8-N-1. Type a char, MCU echoes it.\r\n");
+    USART_SendString("Ready.\r\n");
+}
+
+static void USART1_Init(void)
+{
+    GPIO_InitTypeDef  GPIO_InitStructure;
+    USART_InitTypeDef USART_InitStructure;
+    NVIC_InitTypeDef  NVIC_InitStructure;
+
+    /* USART1 和 PA9/PA10 都挂 APB2 */
+    RCC_APB2PeriphClockCmd(USART_GPIO_CLK | USART_CLK, ENABLE);
+
+    /* PA9 = TX：复用推挽输出 */
+    GPIO_InitStructure.GPIO_Pin   = USART_TX_PIN;
+    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_AF_PP;
+    GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
+    GPIO_Init(GPIOA, &GPIO_InitStructure);
+
+    /* PA10 = RX：浮空输入 */
+    GPIO_InitStructure.GPIO_Pin  = USART_RX_PIN;
+    GPIO_InitStructure.GPIO_Mode = GPIO_Mode_IN_FLOATING;
+    GPIO_Init(GPIOA, &GPIO_InitStructure);
+
+    USART_InitStructure.USART_BaudRate            = USART_BAUDRATE;
+    USART_InitStructure.USART_WordLength          = USART_WordLength_8b;
+    USART_InitStructure.USART_StopBits            = USART_StopBits_1;
+    USART_InitStructure.USART_Parity              = USART_Parity_No;
+    USART_InitStructure.USART_HardwareFlowControl = USART_HardwareFlowControl_None;
+    USART_InitStructure.USART_Mode                = USART_Mode_Rx | USART_Mode_Tx;
+    USART_Init(USART_PORT, &USART_InitStructure);
+
+    /* 只开"收到一个字节"中断；发送不用中断，主循环查 TXE */
+    USART_ITConfig(USART_PORT, USART_IT_RXNE, ENABLE);
+
+    NVIC_InitStructure.NVIC_IRQChannel                   = USART1_IRQn;
+    NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = 2;   /* 比按键(1)低 */
+    NVIC_InitStructure.NVIC_IRQChannelSubPriority        = 0;
+    NVIC_InitStructure.NVIC_IRQChannelCmd                = ENABLE;
+    NVIC_Init(&NVIC_InitStructure);
+
+    USART_Cmd(USART_PORT, ENABLE);
+
+    USART_SendBanner();     /* 上电先打一遍提示 */
+}
+
+/**
+  * @brief  给 stm32f10x_it.c 的 USART1_IRQHandler 调用：收一个字符
+  * @note   中断里只记录，不发送；后到的字符会覆盖前一个，
+  *         所以一串字符连着来，最后留下的就是"最后一位"
+  */
+void Usart_Rx_Handler(void)
+{
+    char ch = (char)USART_ReceiveData(USART_PORT);   /* 读 DR 顺带清 RXNE */
+
+    g_rx_total++;
+
+    if (g_rx_flag != 0)          /* 上一个还没发走又来新的：算一次多字符 */
+    {
+        g_rx_merged++;
+    }
+
+    g_rx_ch   = ch;              /* 覆盖式保存：只剩最后一个 */
+    g_rx_flag = 1;
+    g_rx_ms   = g_ms;
+}
+
+/* 主循环里回显：等这一串字符收完，只把最后一个字符回出去 */
+static void Usart_Echo_Service(void)
+{
+    if (g_rx_flag == 0)
+    {
+        return;
+    }
+
+    /* 先等 3ms 静默：115200 下一个字节约 87us，3ms 内没新字符说明这一串收完了 */
+    if ((uint32_t)(g_ms - g_rx_ms) < 3u)
+    {
+        return;
+    }
+
+    USART_EchoOne(g_rx_ch);      /* 只回最后一位，格式由 ECHO_FORMAT 决定 */
+
+    g_rx_flag = 0;
+}
+
+/* 空闲满 5 秒就把提示语再打一遍：这样你任何时候打开串口，5 秒内都能看到 */
+static void Usart_Banner_Service(void)
+{
+    if ((uint32_t)(g_ms - g_rx_ms) < BANNER_IDLE_MS)
+    {
+        return;
+    }
+
+    g_rx_ms = g_ms;             /* 借用同一个时间戳，再等 5 秒 */
+    USART_SendBanner();
+}
+
+/*--------------------------- 十五、主函数 ---------------------------*/
 int main(void)
 {
     SysTick_Init();         /* 先起 1ms 时基，按键消抖和节拍都靠它 */
     Beep_Init();            /* PA8 低电平，上电不响 */
     RGB_Init();             /* 三脚推挽输出，先全灭 */
     Key_Init();             /* 配置 EXTI0 / EXTI13 并开中断 */
+    USART1_Init();          /* 串口 115200，8-N-1，开接收中断 */
 
     while (1)
     {
@@ -446,6 +657,8 @@ int main(void)
         Key_Process();      /* 处理按键中断留下的事件 */
         Sos_Service();      /* 推进 SOS 节拍 */
         Color_Service();    /* 到点换色 */
+        Usart_Echo_Service();   /* 收到字符：单字符回一个，多字符只回最后一位 */
+        Usart_Banner_Service(); /* 空闲 5 秒补打一次提示语 */
     }
 }
 

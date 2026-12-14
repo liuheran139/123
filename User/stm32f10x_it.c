@@ -189,6 +189,24 @@ void EXTI15_10_IRQHandler(void)
     }
 }
 
+/*==========================================================================*/
+/* 串口 USART1 中断：收到一个字符就进一次                                    */
+/* 中断里只把字节交给 main.c 的缓冲，回发在主循环里做                        */
+/*==========================================================================*/
+
+extern void Usart_Rx_Handler(void);
+
+/**
+  * @brief  USART1 中断：接收非空中断（RXNE）
+  */
+void USART1_IRQHandler(void)
+{
+    if (USART_GetITStatus(USART1, USART_IT_RXNE) != RESET)
+    {
+        Usart_Rx_Handler();
+    }
+}
+
 /**
   * @}
   */ 
