@@ -158,6 +158,37 @@ void SysTick_Handler(void)
 {
 }*/
 
+/*==========================================================================*/
+/* 按键外部中断：K1 = PA0 -> EXTI0，K2 = PC13 -> EXTI13                      */
+/* 中断里只清标志、做消抖、置事件标志；播 SOS / 开关灯留给 main.c 的主循环  */
+/*==========================================================================*/
+
+extern void Key_EXTI_Handler(uint8_t key);
+
+/**
+  * @brief  EXTI0 中断：K1（PA0）
+  */
+void EXTI0_IRQHandler(void)
+{
+    if (EXTI_GetITStatus(EXTI_Line0) != RESET)
+    {
+        EXTI_ClearITPendingBit(EXTI_Line0);     /* 先清标志，避免重复进入 */
+        Key_EXTI_Handler(1);
+    }
+}
+
+/**
+  * @brief  EXTI15_10 中断：K2（PC13，走的是 EXTI13）
+  */
+void EXTI15_10_IRQHandler(void)
+{
+    if (EXTI_GetITStatus(EXTI_Line13) != RESET)
+    {
+        EXTI_ClearITPendingBit(EXTI_Line13);
+        Key_EXTI_Handler(2);
+    }
+}
+
 /**
   * @}
   */ 

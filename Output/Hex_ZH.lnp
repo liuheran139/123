@@ -6,6 +6,7 @@
 "..\..\output\stm32f10x_gpio.o"
 "..\..\output\stm32f10x_rcc.o"
 "..\..\output\stm32f10x_tim.o"
+"..\..\output\stm32f10x_exti.o"
 "..\..\output\main.o"
 "..\..\output\stm32f10x_it.o"
 --library_type=microlib --strict --scatter "..\..\Output\Hex_ZH.sct"
