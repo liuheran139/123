@@ -159,39 +159,10 @@ void SysTick_Handler(void)
 }*/
 
 /*==========================================================================*/
-/* 按键外部中断：K1 = PA0 -> EXTI0，K2 = PC13 -> EXTI13                      */
-/* 中断里只清标志、做消抖、置事件标志；播 SOS / 开关灯留给 main.c 的主循环  */
-/*==========================================================================*/
-
-extern void Key_EXTI_Handler(uint8_t key);
-
-/**
-  * @brief  EXTI0 中断：K1（PA0）
-  */
-void EXTI0_IRQHandler(void)
-{
-    if (EXTI_GetITStatus(EXTI_Line0) != RESET)
-    {
-        EXTI_ClearITPendingBit(EXTI_Line0);     /* 先清标志，避免重复进入 */
-        Key_EXTI_Handler(1);
-    }
-}
-
-/**
-  * @brief  EXTI15_10 中断：K2（PC13，走的是 EXTI13）
-  */
-void EXTI15_10_IRQHandler(void)
-{
-    if (EXTI_GetITStatus(EXTI_Line13) != RESET)
-    {
-        EXTI_ClearITPendingBit(EXTI_Line13);
-        Key_EXTI_Handler(2);
-    }
-}
-
-/*==========================================================================*/
-/* 串口 USART1 中断：收到一个字符就进一次                                    */
-/* 中断里只把字节交给 main.c 的缓冲，回发在主循环里做                        */
+/* 本工程用到的两个中断：                                                      */
+/*   SysTick_Handler    : 每 1ms 进一次，累计 500ms 置控制节拍（见 main.c）    */
+/*   USART1_IRQHandler  : 串口收到一个字节就进一次，把 '0'~'4' 命令入队        */
+/* 真正的灯 / 蜂鸣器动作在主循环里按 500ms 节拍执行；SOS 按 1ms 毫秒节奏推进    */
 /*==========================================================================*/
 
 extern void Usart_Rx_Handler(void);
