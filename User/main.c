@@ -2,6 +2,7 @@
  * 工程   ：iSO-STM32（野火「指南者」STM32F103VET6 开发板）
  * 文件   ：main.c
  * 功能   ：SysTick 500ms 控制节拍 + 串口上位机控制（七色循环灯 + SOS 蜂鸣器）
+ *          + DHT11 温湿度采集，串口调试助手每 2 秒显示一次温度（附湿度）
  *
  * 控制协议（USART1，115200-8-N-1，字符命令，可以带 \r\n）：
  *   '1' → 灯亮：RGB 七色循环
@@ -32,6 +33,14 @@
  *   RGB 共阳 LED：R → PB5，G → PB0，B → PB1（低电平点亮，高电平熄灭）
  *   蜂鸣器     ：PA8（NPN 三极管驱动，高电平导通；TIM1_CH1 硬件 PWM 2.7kHz）
  *   串口 USART1：PA9 = TX，PA10 = RX，经 CH340 接电脑 USB 转串口
+ *   DHT11      ：DATA → PE6（板载温湿度接口，模块带 4.7k 上拉）
+ *
+ * DHT11 显示：
+ *   上电等 2 秒后开始采集，之后每 2 秒读一次（说明书要求间隔 >= 2s），
+ *   校验通过后向 USART1 输出一行，例如：
+ *     DHT11 Temp: 25.0 C  Humi: 45.0 %RH
+ *   调试助手选 115200-8-N-1，直接看文本即可。读取失败会输出相应错误行。
+ *   单总线微秒计时用 TIM4 自由计数（1MHz），不用软件延时循环，时序更稳。
  *
  * 灯：软件 PWM（32 级，一帧约 1.3ms ≈ 760Hz），PB5/PB0/PB1 普通推挽输出，
  *     不用 TIM3、不用重映射。
@@ -44,6 +53,7 @@
  *===========================================================================*/
 
 #include "stm32f10x.h"
+#include "bsp_dht11.h"
 
 /*--------------------------- 一、灯的三根脚 ---------------------------*/
 #define RGB_PORT            GPIOB
@@ -334,6 +344,7 @@ static void USART_SendBanner(void)
     USART_SendString("1=LED 7-COLOR ON  2=LED OFF\r\n");
     USART_SendString("3=SOS PLAY  4=BEEP STOP  0=ALL OFF\r\n");
     USART_SendString("FW3: buzzer = TIM1_CH1 PWM 2.7kHz\r\n");
+    USART_SendString("DHT11 on PE6: Temp/Humi printed every 2s\r\n");
     USART_SendString("Ready.\r\n");
 }
 
@@ -417,7 +428,88 @@ static uint8_t Cmd_Pop(char *out)
     return 1;
 }
 
-/*--------------------------- 十四、500ms 控制服务 ---------------------------*/
+/*--------------------------- 十四、DHT11 采集与串口显示 ---------------------------*/
+/* 驱动本体在 User/dht11/bsp_dht11.c（PE6 单总线 + TIM4 1us 计时），
+ * 这里每 2 秒调用一次 DHT11_Read()，把结果格式化后通过 USART1 发到调试助手。
+ * 输出示例：DHT11 Temp: 25.0 C  Humi: 45.0 %RH
+ * 读取失败时按 DHT11_Read() 的返回值打印原因。
+ */
+#define DHT11_PERIOD_MS     2000u       /* 采样周期 >= 2s（说明书要求） */
+
+static uint8_t DHT11_AppendStr(char *buf, uint8_t pos, const char *s)
+{
+    while (*s != '\0')
+    {
+        buf[pos++] = *s;
+        s++;
+    }
+    return pos;
+}
+
+static uint8_t DHT11_Append2Digits(char *buf, uint8_t pos, uint8_t v)
+{
+    buf[pos++] = (char)('0' + v / 10u);
+    buf[pos++] = (char)('0' + v % 10u);
+    return pos;
+}
+
+static void DHT11_Service(void)
+{
+    DHT11_Data   data;
+    DHT11_Status status;
+    char         line[56];
+    uint8_t      n = 0;
+
+    status = DHT11_Read(&data);
+
+    if (status != DHT11_OK)
+    {
+        switch (status)
+        {
+        case DHT11_ERR_NO_RESPONSE:
+            USART_SendString("DHT11 no response (check PE6 / sensor)\r\n");
+            break;
+
+        case DHT11_ERR_TIMEOUT:
+            USART_SendString("DHT11 read timeout\r\n");
+            break;
+
+        case DHT11_ERR_CHECKSUM:
+            USART_SendString("DHT11 checksum error\r\n");
+            break;
+
+        default:
+            USART_SendString("DHT11 read error\r\n");
+            break;
+        }
+        return;
+    }
+
+    if ((data.temp_int > 99u) || (data.humi_int > 99u))
+    {
+        USART_SendString("DHT11 data invalid\r\n");
+        return;
+    }
+
+    n = DHT11_AppendStr(line, n, "DHT11 Temp: ");
+    if (data.temp_neg)
+    {
+        line[n++] = '-';                    /* 温度低字节 bit7 = 1 表示负温度 */
+    }
+    n = DHT11_Append2Digits(line, n, data.temp_int);
+    line[n++] = '.';
+    line[n++] = (char)('0' + data.temp_deci);
+    n = DHT11_AppendStr(line, n, " C  Humi: ");
+    n = DHT11_Append2Digits(line, n, data.humi_int);
+    line[n++] = '.';
+    line[n++] = (char)('0' + data.humi_deci);
+    n = DHT11_AppendStr(line, n, " %RH\r\n");
+
+    line[n] = '\0';
+    USART_SendString(line);
+}
+
+/*--------------------------- 十五、500ms 控制服务 ---------------------------*/
 static void Control_Service(void)
 {
     char    cmd;
@@ -477,12 +569,15 @@ static void Control_Service(void)
     }
 }
 
-/*--------------------------- 十五、主函数 ---------------------------*/
+/*--------------------------- 十六、主函数 ---------------------------*/
 int main(void)
 {
+    uint32_t dht_last_ms = 0;   /* 上次 DHT11 采样时刻（上电 2s 后第一次读） */
+
     RGB_Init();             /* PB5/PB0/PB1 推挽输出，上电全灭 */
     Beep_Init();            /* PA8 = TIM1_CH1 PWM，初始 0% 不响 */
     USART1_Init();          /* 串口 115200 8-N-1，开接收中断，打提示 */
+    DHT11_Init();           /* PE6 单总线 + TIM4 1us 计时 */
     SysTick_Init();         /* 1ms 时基，累计 500ms 产生一次控制节拍 */
 
     while (1)
@@ -498,6 +593,13 @@ int main(void)
             RGB_Frame(0, 0, 0);
         }
 
+        /* 每 2 秒采集一次 DHT11，把温度（附湿度）打印到串口调试助手 */
+        if ((uint32_t)(g_ms - dht_last_ms) >= DHT11_PERIOD_MS)
+        {
+            dht_last_ms = g_ms;
+            DHT11_Service();
+        }
+
         /* 500ms 控制节拍到：执行串口命令 + 推进一步七色循环 */
         if (g_tick_500ms)
         {
@@ -510,7 +612,7 @@ int main(void)
     }
 }
 
-/*--------------------------- 十六、给 stm32f10x_it.c 用 ---------------------------*/
+/*--------------------------- 十七、给 stm32f10x_it.c 用 ---------------------------*/
 /* SysTick 中断每 1ms 调一次：累加毫秒计数，并每 500 次产生一个 500ms 控制节拍 */
 void TimingDelay_Decrement(void)
 {
