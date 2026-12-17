@@ -26,7 +26,12 @@
 /* Includes ------------------------------------------------------------------*/
 #include "stm32f10x_it.h"
 
-extern void TimingDelay_Decrement(void);
+/* FreeRTOS 说明：
+ *   SVC_Handler / PendSV_Handler / SysTick_Handler 已由 FreeRTOS 的 port.c 提供
+ *   （在 FreeRTOSConfig.h 里用宏 vPortSVCHandler / xPortPendSVHandler /
+ *     xPortSysTickHandler 映射到这三个向量名），所以本文件不能再定义它们，
+ *   否则链接时会出现符号重复定义。
+ */
 
 /** @addtogroup STM32F10x_StdPeriph_Template
   * @{
@@ -105,15 +110,6 @@ void UsageFault_Handler(void)
 }
 
 /**
-  * @brief  This function handles SVCall exception.
-  * @param  None
-  * @retval None
-  */
-void SVC_Handler(void)
-{
-}
-
-/**
   * @brief  This function handles Debug Monitor exception.
   * @param  None
   * @retval None
@@ -122,24 +118,7 @@ void DebugMon_Handler(void)
 {
 }
 
-/**
-  * @brief  This function handles PendSVC exception.
-  * @param  None
-  * @retval None
-  */
-void PendSV_Handler(void)
-{
-}
-
-/**
-  * @brief  This function handles SysTick Handler.
-  * @param  None
-  * @retval None
-  */
-void SysTick_Handler(void)
-{
-    TimingDelay_Decrement();
-}
+/* SVC_Handler、PendSV_Handler、SysTick_Handler 由 FreeRTOS port.c 提供，此处不定义 */
 
 
 /******************************************************************************/
@@ -159,13 +138,16 @@ void SysTick_Handler(void)
 }*/
 
 /*==========================================================================*/
-/* 本工程用到的两个中断：                                                      */
-/*   SysTick_Handler    : 每 1ms 进一次，累计 500ms 置控制节拍（见 main.c）    */
-/*   USART1_IRQHandler  : 串口收到一个字节就进一次，把 '0'~'4' 命令入队        */
-/* 真正的灯 / 蜂鸣器动作在主循环里按 500ms 节拍执行；SOS 按 1ms 毫秒节奏推进    */
+/* 本工程用到的外设中断（都是 FreeRTOS 的"FromISR"型中断）：                    */
+/*   USART1_IRQHandler    : 串口收到一个字节就进，Usart_Rx_Handler() 把命令入队 */
+/*   EXTI0_IRQHandler     : K1(PA0) 电平变化，Key_EXTI_Handler(1) 发按键事件   */
+/*   EXTI15_10_IRQHandler : K2(PC13) 电平变化，Key_EXTI_Handler(2) 发按键事件  */
+/* 中断服务程序只做 xQueueSendFromISR，真正的动作由 Key_Task / Uart_Task 完成  */
+/* （这两个中断的抢占优先级在 main.c 里设为 6，>= 5 才能调用 FromISR API）      */
 /*==========================================================================*/
 
 extern void Usart_Rx_Handler(void);
+extern void Key_EXTI_Handler(uint8_t key);
 
 /**
   * @brief  USART1 中断：接收非空中断（RXNE）
@@ -175,6 +157,30 @@ void USART1_IRQHandler(void)
     if (USART_GetITStatus(USART1, USART_IT_RXNE) != RESET)
     {
         Usart_Rx_Handler();
+    }
+}
+
+/**
+  * @brief  EXTI0 中断：K1（PA0）
+  */
+void EXTI0_IRQHandler(void)
+{
+    if (EXTI_GetITStatus(EXTI_Line0) != RESET)
+    {
+        EXTI_ClearITPendingBit(EXTI_Line0);
+        Key_EXTI_Handler(1);
+    }
+}
+
+/**
+  * @brief  EXTI15_10 中断：K2（PC13 → EXTI13）
+  */
+void EXTI15_10_IRQHandler(void)
+{
+    if (EXTI_GetITStatus(EXTI_Line13) != RESET)
+    {
+        EXTI_ClearITPendingBit(EXTI_Line13);
+        Key_EXTI_Handler(2);
     }
 }
 

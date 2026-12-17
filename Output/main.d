@@ -29,3 +29,15 @@
 ..\..\output\main.o: ..\..\Libraries\FWlib\inc\stm32f10x_wwdg.h
 ..\..\output\main.o: ..\..\Libraries\FWlib\inc\misc.h
 ..\..\output\main.o: ..\..\User\dht11\bsp_dht11.h
+..\..\output\main.o: ..\..\FreeRTOS\include\FreeRTOS.h
+..\..\output\main.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stddef.h
+..\..\output\main.o: ..\..\User\FreeRTOSConfig.h
+..\..\output\main.o: ..\..\FreeRTOS\include\projdefs.h
+..\..\output\main.o: ..\..\FreeRTOS\include\portable.h
+..\..\output\main.o: ..\..\FreeRTOS\include\deprecated_definitions.h
+..\..\output\main.o: ..\..\FreeRTOS\portable\RVDS\ARM_CM3\portmacro.h
+..\..\output\main.o: ..\..\FreeRTOS\include\mpu_wrappers.h
+..\..\output\main.o: ..\..\FreeRTOS\include\task.h
+..\..\output\main.o: ..\..\FreeRTOS\include\list.h
+..\..\output\main.o: ..\..\FreeRTOS\include\queue.h
+..\..\output\main.o: ..\..\FreeRTOS\include\semphr.h

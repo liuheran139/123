@@ -11,6 +11,11 @@
 "..\..\output\main.o"
 "..\..\output\stm32f10x_it.o"
 "..\..\output\bsp_dht11.o"
+"..\..\output\tasks.o"
+"..\..\output\queue.o"
+"..\..\output\list.o"
+"..\..\output\port.o"
+"..\..\output\heap_4.o"
 --library_type=microlib --strict --scatter "..\..\Output\Hex_ZH.sct"
 --summary_stderr --info summarysizes --map --xref --callgraph --symbols
 --info sizes --info totals --info unused --info veneers

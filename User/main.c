@@ -1,74 +1,81 @@
 /*============================================================================
  * 工程   ：iSO-STM32（野火「指南者」STM32F103VET6 开发板）
  * 文件   ：main.c
- * 功能   ：SysTick 500ms 控制节拍 + 串口上位机控制（七色循环灯 + SOS 蜂鸣器）
- *          + DHT11 温湿度采集，串口调试助手每 2 秒显示一次温度（附湿度）
+ * 功能   ：FreeRTOS V11.3.1 五任务综合实验
  *
- * 控制协议（USART1，115200-8-N-1，字符命令，可以带 \r\n）：
- *   '1' → 灯亮：RGB 七色循环
- *           红 → 橙 → 黄 → 绿 → 青 → 蓝 → 紫，每色 1 秒（2 个 500ms 节拍），
- *           硬切换无渐变，循环往复；亮灯期间再发 '1' 从红色重新开始
- *   '2' → 灯灭（停止七色循环）
- *   '3' → 蜂鸣器播放一遍 SOS（…———…），播完自动停；
- *           播放中再发 '3' 从头重播
- *   '4' → 蜂鸣器停（SOS 播放中立即中止）
- *   '0' → 全部关闭（灯灭 + 蜂鸣器停）
- *   其它字符（包括回车换行、空格）一律忽略。
- *   每条有效命令执行后，下位机回一条状态字符串，方便上位机确认。
+ *   Task1  Led_Task   （优先级 2）：七色灯循环
+ *                 红→橙→黄→绿→青→蓝→紫，每色 1 秒（2 个 500ms 控制节拍），
+ *                 硬切换无渐变，循环往复；收到开/关/切换命令立即响应。
+ *   Task2  Beep_Task  （优先级 3）：蜂鸣器响应
+ *                 收到 SOS 命令后按莫尔斯节拍（150ms 单位）播一遍
+ *                 S = ···   O = ———   S = ···，整段约 4.6 秒，播完自动停；
+ *                 播放中再来 SOS 命令从头重播，来 STOP 命令立即静音。
+ *   Task3  Key_Task   （优先级 4）：按键控制（EXTI 外部中断）
+ *                 K1（PA0  → EXTI0）    ：蜂鸣器播一遍 SOS
+ *                 K2（PC13 → EXTI13）   ：七色灯开/关切换
+ *   Task4  Uart_Task  （优先级 4）：串口控制（USART1 RXNE 中断）
+ *                 '1' → 灯亮（七色循环，从红色重新开始）
+ *                 '2' → 灯灭
+ *                 '3' → 蜂鸣器播一遍 SOS
+ *                 '4' → 蜂鸣器停
+ *                 '0' → 全部关闭（灯灭 + 蜂鸣器停）
+ *                 其它字符（回车、换行、空格等）一律忽略
+ *   Task5  Dht11_Task （优先级 1）：DHT11 温湿度
+ *                 上电 2 秒后开始，之后每 2 秒读一次，串口打印一行：
+ *                 DHT11 Temp: 25.0 C  Humi: 45.0 %RH
  *
- * 时序机制：
- *   SysTick 配成 1ms 中断（SysTick_Config(SystemCoreClock / 1000)），
- *   在 stm32f10x_it.c 的 SysTick_Handler → TimingDelay_Decrement() 里累加：
- *     · 每累计 500ms 置一次 g_tick_500ms（500ms 控制节拍）；
- *     · g_ms 毫秒计数供 SOS 的 150ms 莫尔斯节拍使用。
- *   为什么要 1ms 时基：SOS 的点/划是 150ms/450ms，七色灯也要软件 PWM，
- *   直接用 500ms 中断无法满足这两种更细的节奏；所以底层 1ms，控制节拍 500ms。
+ * 任务间通信（队列 / 互斥量）：
+ *   xLedQueue     (4 项)  ：0=灯灭  1=灯亮  2=开关切换（→ Led_Task）
+ *   xBeepQueue    (4 项)  ：0=停    1=SOS           （→ Beep_Task）
+ *   xKeyQueue     (4 项)  ：1=K1   2=K2             （EXTI 中断 → Key_Task）
+ *   xUartRxQueue  (32 项) ：收到的 '0'~'4' 字符      （USART1 中断 → Uart_Task）
+ *   xUartMutex            ：串口打印互斥，防止多个任务同时发字符串互相打乱
  *
- *   主循环每个 500ms 节拍调用一次 Control_Service()：
- *     · 执行串口收到并排队的命令；
- *     · 推动一次七色循环换色（每 2 个节拍换一色 = 1 秒）。
- *   因此串口命令从收到到生效最多延迟一个 500ms 节拍。
+ * 时基：
+ *   FreeRTOS 接管 SysTick，1ms 一个 tick（见 User\FreeRTOSConfig.h）。
+ *   七色灯的 500ms 控制节拍由 Led_Task 的 xQueueReceive 超时 500ms 得到，
+ *   2 个节拍换一色 = 1 秒。SOS 每一步的持续毫秒数同样用 xQueueReceive 超时实现。
  *
- * 硬件接线（对应原理图）：
- *   RGB 共阳 LED：R → PB5，G → PB0，B → PB1（低电平点亮，高电平熄灭）
- *   蜂鸣器     ：PA8（NPN 三极管驱动，高电平导通；TIM1_CH1 硬件 PWM 2.7kHz）
- *   串口 USART1：PA9 = TX，PA10 = RX，经 CH340 接电脑 USB 转串口
- *   DHT11      ：DATA → PE6（板载温湿度接口，模块带 4.7k 上拉）
+ * 中断：
+ *   USART1_IRQHandler → Usart_Rx_Handler()     （本文件，只做 xQueueSendFromISR）
+ *   EXTI0_IRQHandler  → Key_EXTI_Handler(1)    （本文件）
+ *   EXTI15_10_IRQHandler → Key_EXTI_Handler(2) （本文件）
+ *   SVC_Handler / PendSV_Handler / SysTick_Handler 由 FreeRTOS port.c 提供
+ *   （在 FreeRTOSConfig.h 里用宏映射，stm32f10x_it.c 里已删掉这三个）
+ *   中断优先级分组：NVIC_PriorityGroup_4（4 位全抢占）；
+ *   调 FreeRTOS FromISR API 的中断抢占优先级取 6（>= 5 = configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY）
  *
- * DHT11 显示：
- *   上电等 2 秒后开始采集，之后每 2 秒读一次（说明书要求间隔 >= 2s），
- *   校验通过后向 USART1 输出一行，例如：
- *     DHT11 Temp: 25.0 C  Humi: 45.0 %RH
- *   调试助手选 115200-8-N-1，直接看文本即可。读取失败会输出相应错误行。
- *   单总线微秒计时用 TIM4 自由计数（1MHz），不用软件延时循环，时序更稳。
- *
- * 灯：软件 PWM（32 级，一帧约 1.3ms ≈ 760Hz），PB5/PB0/PB1 普通推挽输出，
- *     不用 TIM3、不用重映射。
- * 蜂鸣器：PA8 = TIM1_CH1，硬件 PWM 输出 2.7kHz、50% 占空比方波；
- *         响（g_beep_on=1）时开 50% 占空比，停时 CCR=0 输出低电平。
- *         硬件方波不占 CPU，有源/无源蜂鸣器都能可靠发声（软件延时翻转不可靠）。
- *
- * SOS 莫尔斯节拍（单位 = 150ms）：点=1、划=3，符号间隔=1，字母间隔=3
- *   S = · · ·     O = — — —     S = · · ·     整段约 4.6 秒
+ * 硬件（对应原理图）：
+ *   RGB 共阳 LED：R → PB5(TIM3_CH2)，G → PB0(TIM3_CH3)，B → PB1(TIM3_CH4)
+ *                 低电平点亮；TIM3 部分重映射 + 硬件 PWM（8 位，281.25kHz），
+ *                 CCR 直接等于亮度 0~255，CCR=0 灭
+ *   蜂鸣器     ：PA8 = TIM1_CH1，硬件 PWM 2.7kHz、50% 占空比响，CCR=0 停
+ *   按键       ：K1 = PA0 (EXTI0)，K2 = PC13 (EXTI13)
+ *   USART1     ：PA9 = TX，PA10 = RX，115200-8-N-1
+ *   DHT11      ：DATA → PE6，TIM4 1us 计时（见 User\dht11\bsp_dht11.c）
  *===========================================================================*/
 
 #include "stm32f10x.h"
 #include "bsp_dht11.h"
 
-/*--------------------------- 一、灯的三根脚 ---------------------------*/
+#include "FreeRTOS.h"
+#include "task.h"
+#include "queue.h"
+#include "semphr.h"
+
+/*--------------------------- 一、灯的三根脚（TIM3 三路 PWM） ---------------------------*/
 #define RGB_PORT            GPIOB
 #define RGB_GPIO_CLK        RCC_APB2Periph_GPIOB
+#define RGB_AFIO_CLK        RCC_APB2Periph_AFIO
+#define RGB_TIM_CLK         RCC_APB1Periph_TIM3
 
-#define RGB_R_PIN           GPIO_Pin_5      /* 红 */
-#define RGB_G_PIN           GPIO_Pin_0      /* 绿 */
-#define RGB_B_PIN           GPIO_Pin_1      /* 蓝 */
+#define RGB_R_PIN           GPIO_Pin_5      /* 红 → TIM3_CH2 */
+#define RGB_G_PIN           GPIO_Pin_0      /* 绿 → TIM3_CH3 */
+#define RGB_B_PIN           GPIO_Pin_1      /* 蓝 → TIM3_CH4 */
 #define RGB_ALL_PIN         (RGB_R_PIN | RGB_G_PIN | RGB_B_PIN)
 
-/*--------------------------- 二、软件 PWM / 七色循环参数 ---------------------------*/
-#define PWM_STEPS           32      /* 亮度级数 */
-#define PWM_STEP_US         40      /* 每级时长(us)，32*40 ≈ 1.3ms 一帧 */
-
-#define TICK_MS             500     /* 控制节拍：500ms */
+/*--------------------------- 二、控制节拍 / 七色循环参数 ---------------------------*/
+#define TICK_MS             500     /* 控制节拍：500ms（Led_Task 超时） */
 #define HOLD_BEATS          2       /* 每色保持 2 个节拍 = 1000ms */
 
 /*--------------------------- 三、蜂鸣器（TIM1_CH1 → PA8） ---------------------------*/
@@ -78,9 +85,17 @@
 
 #define BEEP_TIM            TIM1
 #define BEEP_TIM_CLK        RCC_APB2Periph_TIM1
-#define BEEP_FREQ_HZ        2700u           /* 发声方波频率 2.7kHz（常见蜂鸣器谐振点附近） */
+#define BEEP_FREQ_HZ        2700u           /* 发声方波频率 2.7kHz */
 
-/*--------------------------- 四、SOS 节拍表 ---------------------------*/
+/*--------------------------- 四、按键（EXTI） ---------------------------*/
+#define KEY1_PORT           GPIOA
+#define KEY1_PIN            GPIO_Pin_0      /* K1 → PA0  → EXTI0 */
+#define KEY2_PORT           GPIOC
+#define KEY2_PIN            GPIO_Pin_13     /* K2 → PC13 → EXTI13（EXTI15_10） */
+
+#define KEY_DEBOUNCE_MS     20u             /* 消抖：两次按下事件至少间隔 20ms */
+
+/*--------------------------- 五、SOS 节拍表 ---------------------------*/
 #define SOS_UNIT_MS         150                     /* 基本单位 */
 
 typedef struct
@@ -113,7 +128,7 @@ static const BuzzerStep SosTable[] =
 
 #define SOS_STEP_COUNT      (sizeof(SosTable) / sizeof(SosTable[0]))
 
-/*--------------------------- 五、七色表 ---------------------------*/
+/*--------------------------- 六、七色表（0~255 亮度） ---------------------------*/
 #define COLOR_COUNT         7
 
 static const uint8_t ColorTable[COLOR_COUNT][3] =
@@ -128,56 +143,41 @@ static const uint8_t ColorTable[COLOR_COUNT][3] =
     {  148,    0,  211 }    /* 6 紫 */
 };
 
-/*--------------------------- 六、命令队列 ---------------------------*/
-#define CMD_BUF_SIZE        8               /* 最多缓存 8 条待执行命令 */
+/*--------------------------- 七、串口 USART1 参数 ---------------------------*/
+#define USART_PORT          USART1
+#define USART_CLK           RCC_APB2Periph_USART1
+#define USART_GPIO_CLK      RCC_APB2Periph_GPIOA
+#define USART_TX_PIN        GPIO_Pin_9      /* PA9  → USART1_TX */
+#define USART_RX_PIN        GPIO_Pin_10     /* PA10 → USART1_RX */
+#define USART_BAUDRATE      115200
 
-static volatile char     g_cmd_buf[CMD_BUF_SIZE];
-static volatile uint8_t  g_cmd_head = 0;    /* 写指针：只在串口中断里改 */
-static volatile uint8_t  g_cmd_tail = 0;    /* 读指针：只在主循环 500ms 节拍里改 */
+/* 调用 FreeRTOS FromISR API 的中断优先级（抢占优先级数值，必须 >= 5） */
+#define IRQ_PRIO_UART       6
+#define IRQ_PRIO_EXTI       6
 
-/*--------------------------- 七、运行状态 ---------------------------*/
-/* 1ms 计数器：由 stm32f10x_it.c 的 SysTick_Handler → TimingDelay_Decrement 累加 */
-volatile uint32_t g_ms = 0;
-/* 500ms 控制节拍：每 500ms 置 1，主循环清 0 后执行 Control_Service() */
-volatile uint8_t  g_tick_500ms = 0;
+/*--------------------------- 八、任务间通信对象 ---------------------------*/
+#define LED_CMD_OFF         0u
+#define LED_CMD_ON          1u
+#define LED_CMD_TOGGLE      2u
 
-static uint8_t  g_light_on    = 0;   /* 0 灭，1 七色循环 */
-static uint8_t  g_color_idx   = 0;   /* 当前颜色号 */
-static uint8_t  g_color_beats = 0;   /* 当前颜色已保持的 500ms 节拍数 */
-static uint8_t  g_cur_r       = 0;   /* 当前色的 PWM 级数（0~PWM_STEPS） */
-static uint8_t  g_cur_g       = 0;
-static uint8_t  g_cur_b       = 0;
+#define BEEP_CMD_STOP       0u
+#define BEEP_CMD_SOS        1u
 
-static uint8_t  g_beep_on    = 0;   /* 1 = 蜂鸣器正在发声，0 = 静音 */
+#define KEY_EVT_K1          1u
+#define KEY_EVT_K2          2u
+
+static QueueHandle_t     xLedQueue     = NULL;  /* → Led_Task   */
+static QueueHandle_t     xBeepQueue    = NULL;  /* → Beep_Task  */
+static QueueHandle_t     xKeyQueue     = NULL;  /* EXTI 中断 → Key_Task  */
+static QueueHandle_t     xUartRxQueue  = NULL;  /* USART1 中断 → Uart_Task */
+static SemaphoreHandle_t xUartMutex    = NULL;  /* 串口打印互斥 */
+
+/* 灯当前状态（1 = 七色循环中，0 = 灭）：Led_Task 写，其它任务只读来拼提示语 */
+static volatile uint8_t  g_led_on      = 0;
+
+/*--------------------------- 九、蜂鸣器驱动 ---------------------------*/
 static uint16_t g_beep_pulse = 0;   /* 响时 CCR1 比较值（50% 占空比） */
 
-static uint8_t  g_sos_run    = 0;   /* 1 = SOS 正在播 */
-static uint8_t  g_sos_idx    = 0;   /* 当前播到第几步 */
-static uint32_t g_sos_t0     = 0;   /* 本步骤开始时刻 */
-
-/*--------------------------- 八、空转延时 ---------------------------*/
-/* 只在初始化和 PWM 分级里用；一帧 40us 的精度不要求很高 */
-static void Delay_us(uint32_t us)
-{
-    volatile uint32_t n;
-
-    while (us--)
-    {
-        n = 9;
-        while (n--)
-        {
-            __NOP();
-        }
-    }
-}
-
-/*--------------------------- 九、SysTick 1ms 时基 → 500ms 控制节拍 ---------------------------*/
-static void SysTick_Init(void)
-{
-    SysTick_Config(SystemCoreClock / 1000);     /* 72MHz / 1000 = 1ms */
-}
-
-/*--------------------------- 十、蜂鸣器 ---------------------------*/
 static void Beep_Init(void)
 {
     GPIO_InitTypeDef        GPIO_InitStructure;
@@ -218,107 +218,87 @@ static void Beep_Init(void)
     TIM_CtrlPWMOutputs(BEEP_TIM, ENABLE);   /* TIM1 是高级定时器，必须开 MOE 才有输出 */
 }
 
-/* 蜂鸣器开关：on=1 输出 2.7kHz 50% 方波，on=0 输出低电平 */
+/* 蜂鸣器开关：on=1 输出 2.7kHz 50% 方波，on=0 输出低电平（只在 Beep_Task 里调用） */
 static void Beep_Set(uint8_t on)
 {
-    g_beep_on = (uint8_t)(on ? 1 : 0);
-    TIM_SetCompare1(BEEP_TIM, g_beep_on ? g_beep_pulse : 0u);
+    TIM_SetCompare1(BEEP_TIM, on ? g_beep_pulse : 0u);
 }
 
-/*--------------------------- 十一、SOS 播放（毫秒计时） ---------------------------*/
-static void Sos_Start(void)
+/* 发命令给 Beep_Task（任务里用，可阻塞等待队列有空位） */
+static void Beep_SendCmd(uint8_t cmd)
 {
-    g_sos_idx = 0;
-    g_sos_run = 1;
-    Beep_Set(SosTable[0].on);
-    g_sos_t0  = g_ms;
+    (void)xQueueSend(xBeepQueue, &cmd, portMAX_DELAY);
 }
 
-/* 立刻停止 SOS（'4' 或 '0' 命令用），蜂鸣器同步静音 */
-static void Sos_Stop(void)
-{
-    g_sos_run = 0;
-    Beep_Set(0);
-}
+/*--------------------------- 十、RGB 灯驱动（TIM3 硬件 PWM） ---------------------------*/
 
-static void Sos_Service(void)
-{
-    if (!g_sos_run)
-    {
-        return;
-    }
-
-    if ((uint32_t)(g_ms - g_sos_t0) < SosTable[g_sos_idx].ms)
-    {
-        return;
-    }
-
-    g_sos_idx++;
-
-    if (g_sos_idx >= SOS_STEP_COUNT)
-    {
-        g_sos_run = 0;                          /* 播完，停 */
-        Beep_Set(0);
-    }
-    else
-    {
-        Beep_Set(SosTable[g_sos_idx].on);
-        g_sos_t0  = g_ms;
-    }
-}
-
-/*--------------------------- 十二、RGB 引脚与七色亮度 ---------------------------*/
 static void RGB_Init(void)
 {
-    GPIO_InitTypeDef GPIO_InitStructure;
+    GPIO_InitTypeDef        GPIO_InitStructure;
+    TIM_TimeBaseInitTypeDef TIM_TimeBaseStructure;
+    TIM_OCInitTypeDef       TIM_OCInitStructure;
 
-    RCC_APB2PeriphClockCmd(RGB_GPIO_CLK, ENABLE);
+    RCC_APB2PeriphClockCmd(RGB_GPIO_CLK | RGB_AFIO_CLK, ENABLE);
+    RCC_APB1PeriphClockCmd(RGB_TIM_CLK, ENABLE);
+
+    /* TIM3 部分重映射：CH2 → PB5(R)，CH3 → PB0(G)，CH4 → PB1(B) */
+    GPIO_PinRemapConfig(GPIO_PartialRemap_TIM3, ENABLE);
 
     GPIO_InitStructure.GPIO_Pin   = RGB_ALL_PIN;
-    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_Out_PP;   /* 普通推挽，不接定时器 */
+    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_AF_PP;    /* 复用推挽，交给定时器输出 */
     GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
     GPIO_Init(RGB_PORT, &GPIO_InitStructure);
 
-    GPIO_SetBits(RGB_PORT, RGB_ALL_PIN);                /* 全高 -> 共阳全灭 */
+    /* 时基：72MHz / (255+1) = 281.25kHz，8 位 PWM 分辨率 0~255 */
+    TIM_TimeBaseStructInit(&TIM_TimeBaseStructure);
+    TIM_TimeBaseStructure.TIM_Period        = 255;
+    TIM_TimeBaseStructure.TIM_Prescaler     = 0;
+    TIM_TimeBaseStructure.TIM_ClockDivision = TIM_CKD_DIV1;
+    TIM_TimeBaseStructure.TIM_CounterMode   = TIM_CounterMode_Up;
+    TIM_TimeBaseInit(TIM3, &TIM_TimeBaseStructure);
+
+    /* 共阳极 LED：OCPolarity_Low → CCR 越大越亮，CCR=0 全灭 */
+    TIM_OCStructInit(&TIM_OCInitStructure);
+    TIM_OCInitStructure.TIM_OCMode      = TIM_OCMode_PWM1;
+    TIM_OCInitStructure.TIM_OutputState = TIM_OutputState_Enable;
+    TIM_OCInitStructure.TIM_Pulse       = 0;
+    TIM_OCInitStructure.TIM_OCPolarity  = TIM_OCPolarity_Low;
+
+    TIM_OC2Init(TIM3, &TIM_OCInitStructure);    /* 红 PB5 */
+    TIM_OC3Init(TIM3, &TIM_OCInitStructure);    /* 绿 PB0 */
+    TIM_OC4Init(TIM3, &TIM_OCInitStructure);    /* 蓝 PB1 */
+
+    TIM_OC2PreloadConfig(TIM3, TIM_OCPreload_Enable);
+    TIM_OC3PreloadConfig(TIM3, TIM_OCPreload_Enable);
+    TIM_OC4PreloadConfig(TIM3, TIM_OCPreload_Enable);
+    TIM_ARRPreloadConfig(TIM3, ENABLE);
+    TIM_Cmd(TIM3, ENABLE);
 }
 
-/* 把第 idx 种颜色换算成 PWM 级数（0~255 -> 0~PWM_STEPS） */
-static void RGB_LoadColor(uint8_t idx)
+/* 输出第 idx 种颜色（0~6） */
+static void RGB_SetColor(uint8_t idx)
 {
-    g_cur_r = (uint8_t)((uint16_t)ColorTable[idx][0] * PWM_STEPS / 255u);
-    g_cur_g = (uint8_t)((uint16_t)ColorTable[idx][1] * PWM_STEPS / 255u);
-    g_cur_b = (uint8_t)((uint16_t)ColorTable[idx][2] * PWM_STEPS / 255u);
+    TIM_SetCompare2(TIM3, (uint16_t)ColorTable[idx][0]);
+    TIM_SetCompare3(TIM3, (uint16_t)ColorTable[idx][1]);
+    TIM_SetCompare4(TIM3, (uint16_t)ColorTable[idx][2]);
 }
 
-/* 输出一帧 PWM，共阳极：输出低电平 = 点亮；蜂鸣器由 TIM1 硬件 PWM 独立驱动 */
-static void RGB_Frame(uint8_t r, uint8_t g, uint8_t b)
+/* 三路全灭 */
+static void RGB_Off(void)
 {
-    uint8_t s;
-
-    for (s = 1; s <= PWM_STEPS; s++)
-    {
-        if (s <= r) { GPIO_ResetBits(RGB_PORT, RGB_R_PIN); }
-        else        { GPIO_SetBits  (RGB_PORT, RGB_R_PIN); }
-
-        if (s <= g) { GPIO_ResetBits(RGB_PORT, RGB_G_PIN); }
-        else        { GPIO_SetBits  (RGB_PORT, RGB_G_PIN); }
-
-        if (s <= b) { GPIO_ResetBits(RGB_PORT, RGB_B_PIN); }
-        else        { GPIO_SetBits  (RGB_PORT, RGB_B_PIN); }
-
-        Delay_us(PWM_STEP_US);
-    }
+    TIM_SetCompare2(TIM3, 0);
+    TIM_SetCompare3(TIM3, 0);
+    TIM_SetCompare4(TIM3, 0);
 }
 
-/*--------------------------- 十三、串口 USART1 ---------------------------*/
-#define USART_PORT          USART1
-#define USART_CLK           RCC_APB2Periph_USART1
-#define USART_GPIO_CLK      RCC_APB2Periph_GPIOA
-#define USART_TX_PIN        GPIO_Pin_9      /* PA9  → USART1_TX */
-#define USART_RX_PIN        GPIO_Pin_10     /* PA10 → USART1_RX */
-#define USART_BAUDRATE      115200
+/* 发命令给 Led_Task（任务里用） */
+static void Led_SendCmd(uint8_t cmd)
+{
+    (void)xQueueSend(xLedQueue, &cmd, portMAX_DELAY);
+}
 
-/* 阻塞发一个字符：回状态字符串时用，字数很少，耗时可忽略 */
+/*--------------------------- 十一、串口 USART1 ---------------------------*/
+
 static void USART_SendChar(char c)
 {
     while (USART_GetFlagStatus(USART_PORT, USART_FLAG_TXE) == RESET)
@@ -337,22 +317,31 @@ static void USART_SendString(const char *s)
     }
 }
 
+/* 带互斥量的串口打印：多个任务都可以调用，不会互相打乱 */
+static void Uart_Print(const char *s)
+{
+    (void)xSemaphoreTake(xUartMutex, portMAX_DELAY);
+    USART_SendString(s);
+    (void)xSemaphoreGive(xUartMutex);
+}
+
 static void USART_SendBanner(void)
 {
-    USART_SendString("=== STM32F103 USART1 + SysTick 500ms control ===\r\n");
+    USART_SendString("=== STM32F103 FreeRTOS 5-Task Demo ===\r\n");
     USART_SendString("Baud 115200 8-N-1.\r\n");
     USART_SendString("1=LED 7-COLOR ON  2=LED OFF\r\n");
     USART_SendString("3=SOS PLAY  4=BEEP STOP  0=ALL OFF\r\n");
-    USART_SendString("FW3: buzzer = TIM1_CH1 PWM 2.7kHz\r\n");
+    USART_SendString("KEY1=SOS  KEY2=LED on/off\r\n");
     USART_SendString("DHT11 on PE6: Temp/Humi printed every 2s\r\n");
     USART_SendString("Ready.\r\n");
 }
 
+/* 只配置 GPIO 和 USART 本身；接收中断与 NVIC 通道等调度器跑起来后
+ * 在 Uart_Task 里由 USART1_EnableRxIrq() 打开（避免调度器启动前进中断） */
 static void USART1_Init(void)
 {
     GPIO_InitTypeDef  GPIO_InitStructure;
     USART_InitTypeDef USART_InitStructure;
-    NVIC_InitTypeDef  NVIC_InitStructure;
 
     RCC_APB2PeriphClockCmd(USART_GPIO_CLK | USART_CLK, ENABLE);
 
@@ -375,66 +364,152 @@ static void USART1_Init(void)
     USART_InitStructure.USART_Mode                = USART_Mode_Rx | USART_Mode_Tx;
     USART_Init(USART_PORT, &USART_InitStructure);
 
-    /* 只开"收到一个字节"中断；发送不用中断，主循环查 TXE */
-    USART_ITConfig(USART_PORT, USART_IT_RXNE, ENABLE);
+    USART_Cmd(USART_PORT, ENABLE);
+}
 
-    NVIC_PriorityGroupConfig(NVIC_PriorityGroup_2);
+/* 打开 USART1 接收中断（在 Uart_Task 里、调度器已运行后调用） */
+static void USART1_EnableRxIrq(void)
+{
+    NVIC_InitTypeDef NVIC_InitStructure;
 
     NVIC_InitStructure.NVIC_IRQChannel                   = USART1_IRQn;
-    NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = 1;
+    NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = IRQ_PRIO_UART;
     NVIC_InitStructure.NVIC_IRQChannelSubPriority        = 0;
     NVIC_InitStructure.NVIC_IRQChannelCmd                = ENABLE;
     NVIC_Init(&NVIC_InitStructure);
 
-    USART_Cmd(USART_PORT, ENABLE);
-
-    USART_SendBanner();     /* 上电先打一遍提示与命令表 */
+    USART_ITConfig(USART_PORT, USART_IT_RXNE, ENABLE);
 }
 
 /**
-  * @brief  给 stm32f10x_it.c 的 USART1_IRQHandler 调用：收一个字符
+  * @brief  给 stm32f10x_it.c 的 USART1_IRQHandler 调用：收一个字符（中断上下文）
   * @note   只接收 '0'~'4'，其它字符（\r \n 空格等）直接丢掉；
-  *         收到的命令进队列，等 500ms 控制节拍到了再统一执行
+  *         收到的命令放进 xUartRxQueue，由 Uart_Task 处理
   */
 void Usart_Rx_Handler(void)
 {
-    char    ch = (char)USART_ReceiveData(USART_PORT);   /* 读 DR 顺带清 RXNE */
-    uint8_t next;
+    BaseType_t woken = pdFALSE;
+    char       ch = (char)USART_ReceiveData(USART_PORT);    /* 读 DR 顺带清 RXNE */
 
     if ((ch < '0') || (ch > '4'))
     {
         return;
     }
 
-    next = (uint8_t)((g_cmd_head + 1u) % CMD_BUF_SIZE);
-
-    if (next != g_cmd_tail)         /* 队列没满才收，满了丢弃新命令 */
-    {
-        g_cmd_buf[g_cmd_head] = ch;
-        g_cmd_head = next;
-    }
+    (void)xQueueSendFromISR(xUartRxQueue, &ch, &woken);
+    portYIELD_FROM_ISR(woken);
 }
 
-/* 从队列取一条命令：有返回 1，没有返回 0 */
-static uint8_t Cmd_Pop(char *out)
+/*--------------------------- 十二、按键（EXTI 中断） ---------------------------*/
+
+static uint8_t  s_idle_k1 = 0;      /* 上电时记下的空闲电平 */
+static uint8_t  s_idle_k2 = 0;
+static uint32_t s_k1_last = 0;      /* 上次按下的 tick（消抖用） */
+static uint32_t s_k2_last = 0;
+
+/* 只配置 GPIO + EXTI；NVIC 通道在 Key_Task 里由 Key_EnableIrq() 打开 */
+static void Key_Init(void)
 {
-    if (g_cmd_tail == g_cmd_head)
-    {
-        return 0;
-    }
+    GPIO_InitTypeDef GPIO_InitStructure;
+    EXTI_InitTypeDef EXTI_InitStructure;
 
-    *out = (char)g_cmd_buf[g_cmd_tail];
-    g_cmd_tail = (uint8_t)((g_cmd_tail + 1u) % CMD_BUF_SIZE);
-    return 1;
+    RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA | RCC_APB2Periph_GPIOC | RCC_APB2Periph_AFIO, ENABLE);
+
+    GPIO_InitStructure.GPIO_Pin   = KEY1_PIN;
+    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_IN_FLOATING;
+    GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
+    GPIO_Init(KEY1_PORT, &GPIO_InitStructure);
+
+    GPIO_InitStructure.GPIO_Pin   = KEY2_PIN;
+    GPIO_Init(KEY2_PORT, &GPIO_InitStructure);
+
+    /* 记下上电时的空闲电平：不管按键是接地还是接 3V3，两种板子都适用 */
+    s_idle_k1 = (uint8_t)(GPIO_ReadInputDataBit(KEY1_PORT, KEY1_PIN) ? 1 : 0);
+    s_idle_k2 = (uint8_t)(GPIO_ReadInputDataBit(KEY2_PORT, KEY2_PIN) ? 1 : 0);
+
+    GPIO_EXTILineConfig(GPIO_PortSourceGPIOA, GPIO_PinSource0);
+    GPIO_EXTILineConfig(GPIO_PortSourceGPIOC, GPIO_PinSource13);
+
+    /* 双边沿触发：在 ISR 里比较当前电平是否偏离空闲电平，偏离=按下，相等=松开 */
+    EXTI_InitStructure.EXTI_Line    = EXTI_Line0;
+    EXTI_InitStructure.EXTI_Mode    = EXTI_Mode_Interrupt;
+    EXTI_InitStructure.EXTI_Trigger = EXTI_Trigger_Rising_Falling;
+    EXTI_InitStructure.EXTI_LineCmd = ENABLE;
+    EXTI_Init(&EXTI_InitStructure);
+
+    EXTI_InitStructure.EXTI_Line    = EXTI_Line13;
+    EXTI_Init(&EXTI_InitStructure);
 }
 
-/*--------------------------- 十四、DHT11 采集与串口显示 ---------------------------*/
-/* 驱动本体在 User/dht11/bsp_dht11.c（PE6 单总线 + TIM4 1us 计时），
- * 这里每 2 秒调用一次 DHT11_Read()，把结果格式化后通过 USART1 发到调试助手。
- * 输出示例：DHT11 Temp: 25.0 C  Humi: 45.0 %RH
- * 读取失败时按 DHT11_Read() 的返回值打印原因。
- */
-#define DHT11_PERIOD_MS     2000u       /* 采样周期 >= 2s（说明书要求） */
+/* 打开 EXTI 的 NVIC 通道（在 Key_Task 里、调度器已运行后调用） */
+static void Key_EnableIrq(void)
+{
+    NVIC_InitTypeDef NVIC_InitStructure;
+
+    EXTI_ClearITPendingBit(EXTI_Line0 | EXTI_Line13);
+
+    NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = IRQ_PRIO_EXTI;
+    NVIC_InitStructure.NVIC_IRQChannelSubPriority        = 0;
+    NVIC_InitStructure.NVIC_IRQChannelCmd                = ENABLE;
+
+    NVIC_InitStructure.NVIC_IRQChannel = EXTI0_IRQn;
+    NVIC_Init(&NVIC_InitStructure);
+
+    NVIC_InitStructure.NVIC_IRQChannel = EXTI15_10_IRQn;
+    NVIC_Init(&NVIC_InitStructure);
+}
+
+/**
+  * @brief  给 stm32f10x_it.c 的 EXTI0_IRQHandler / EXTI15_10_IRQHandler 调用（中断上下文）
+  * @param  key：1 = K1(PA0)，2 = K2(PC13)
+  * @note   双边沿都会进来：当前电平 == 空闲电平 说明是松开的那个沿，直接返回；
+  *         只有按下的那个沿才发事件，并用 tick 做 20ms 消抖
+  */
+void Key_EXTI_Handler(uint8_t key)
+{
+    BaseType_t woken = pdFALSE;
+    uint32_t   now;
+    uint8_t    lv;
+    uint8_t    evt;
+
+    if (key == 1)
+    {
+        lv = (uint8_t)(GPIO_ReadInputDataBit(KEY1_PORT, KEY1_PIN) ? 1 : 0);
+        if (lv == s_idle_k1)
+        {
+            return;
+        }
+
+        now = (uint32_t)xTaskGetTickCountFromISR();
+        if ((uint32_t)(now - s_k1_last) < KEY_DEBOUNCE_MS)
+        {
+            return;
+        }
+        s_k1_last = now;
+        evt = KEY_EVT_K1;
+    }
+    else
+    {
+        lv = (uint8_t)(GPIO_ReadInputDataBit(KEY2_PORT, KEY2_PIN) ? 1 : 0);
+        if (lv == s_idle_k2)
+        {
+            return;
+        }
+
+        now = (uint32_t)xTaskGetTickCountFromISR();
+        if ((uint32_t)(now - s_k2_last) < KEY_DEBOUNCE_MS)
+        {
+            return;
+        }
+        s_k2_last = now;
+        evt = KEY_EVT_K2;
+    }
+
+    (void)xQueueSendFromISR(xKeyQueue, &evt, &woken);
+    portYIELD_FROM_ISR(woken);
+}
+
+/*--------------------------- 十三、DHT11 打印辅助 ---------------------------*/
 
 static uint8_t DHT11_AppendStr(char *buf, uint8_t pos, const char *s)
 {
@@ -453,177 +528,352 @@ static uint8_t DHT11_Append2Digits(char *buf, uint8_t pos, uint8_t v)
     return pos;
 }
 
-static void DHT11_Service(void)
+/*--------------------------- 十四、五个任务 ---------------------------*/
+
+/* Task1：七色灯循环 + 接收开关命令（每 500ms 一个控制节拍，2 拍换一色） */
+static void Led_Task(void *pvParameters)
+{
+    uint8_t cmd;
+    uint8_t on    = 0;
+    uint8_t idx   = 0;
+    uint8_t beats = 0;
+
+    (void)pvParameters;
+
+    RGB_Off();
+    g_led_on = 0;
+
+    for (;;)
+    {
+        if (xQueueReceive(xLedQueue, &cmd, pdMS_TO_TICKS(TICK_MS)) == pdTRUE)
+        {
+            switch (cmd)
+            {
+            case LED_CMD_ON:                /* 灯亮：从红色重新开始 */
+                on    = 1;
+                idx   = 0;
+                beats = 0;
+                RGB_SetColor(idx);
+                g_led_on = 1;
+                break;
+
+            case LED_CMD_OFF:               /* 灯灭 */
+                on = 0;
+                RGB_Off();
+                g_led_on = 0;
+                break;
+
+            case LED_CMD_TOGGLE:            /* 开关切换 */
+                if (on)
+                {
+                    on = 0;
+                    RGB_Off();
+                    g_led_on = 0;
+                }
+                else
+                {
+                    on    = 1;
+                    idx   = 0;
+                    beats = 0;
+                    RGB_SetColor(idx);
+                    g_led_on = 1;
+                }
+                break;
+
+            default:
+                break;
+            }
+        }
+        else if (on)
+        {
+            /* 500ms 超时到且没有新命令：累加节拍，满 2 拍（1 秒）换下一色 */
+            beats++;
+            if (beats >= HOLD_BEATS)
+            {
+                beats = 0;
+                idx = (uint8_t)((idx + 1u) % COLOR_COUNT);
+                RGB_SetColor(idx);          /* 硬切换，无渐变 */
+            }
+        }
+    }
+}
+
+/* Task2：蜂鸣器响应（SOS 莫尔斯节拍） */
+static void Beep_Task(void *pvParameters)
+{
+    uint8_t cmd;
+    uint8_t idx     = 0;
+    uint8_t playing = 0;
+
+    (void)pvParameters;
+
+    Beep_Set(0);
+
+    for (;;)
+    {
+        if (!playing)
+        {
+            /* 空闲：一直阻塞等命令 */
+            if (xQueueReceive(xBeepQueue, &cmd, portMAX_DELAY) != pdTRUE)
+            {
+                continue;
+            }
+
+            if (cmd == BEEP_CMD_SOS)
+            {
+                playing = 1;
+                idx = 0;
+                Beep_Set(SosTable[0].on);
+            }
+        }
+        else
+        {
+            /* 播放中：只等当前这一步剩下的毫秒数；期间来命令就立刻处理 */
+            if (xQueueReceive(xBeepQueue, &cmd, pdMS_TO_TICKS(SosTable[idx].ms)) == pdTRUE)
+            {
+                if (cmd == BEEP_CMD_SOS)
+                {
+                    idx = 0;                /* 从头重播 */
+                    Beep_Set(SosTable[0].on);
+                }
+                else                            /* BEEP_CMD_STOP */
+                {
+                    playing = 0;
+                    Beep_Set(0);
+                }
+            }
+            else
+            {
+                idx++;
+                if (idx >= SOS_STEP_COUNT)
+                {
+                    playing = 0;                /* 播完，自动停 */
+                    Beep_Set(0);
+                }
+                else
+                {
+                    Beep_Set(SosTable[idx].on);
+                }
+            }
+        }
+    }
+}
+
+/* Task3：按键控制（K1 → SOS，K2 → 七色灯开/关） */
+static void Key_Task(void *pvParameters)
+{
+    uint8_t key;
+    uint8_t expect_on;
+
+    (void)pvParameters;
+
+    Key_EnableIrq();            /* 调度器已运行，现在开 EXTI 中断才安全 */
+
+    for (;;)
+    {
+        if (xQueueReceive(xKeyQueue, &key, portMAX_DELAY) == pdTRUE)
+        {
+            if (key == KEY_EVT_K1)
+            {
+                Beep_SendCmd(BEEP_CMD_SOS);
+                Uart_Print("KEY1: SOS PLAY\r\n");
+            }
+            else if (key == KEY_EVT_K2)
+            {
+                expect_on = (uint8_t)(g_led_on ? 0 : 1);
+                Led_SendCmd(LED_CMD_TOGGLE);
+                if (expect_on)
+                {
+                    Uart_Print("KEY2: LED ON (7-COLOR)\r\n");
+                }
+                else
+                {
+                    Uart_Print("KEY2: LED OFF\r\n");
+                }
+            }
+        }
+    }
+}
+
+/* Task4：串口控制（'1' 灯亮  '2' 灯灭  '3' SOS  '4' 蜂鸣器停  '0' 全关） */
+static void Uart_Task(void *pvParameters)
+{
+    char ch;
+
+    (void)pvParameters;
+
+    USART1_EnableRxIrq();       /* 调度器已运行，现在开串口接收中断才安全 */
+
+    /* 上电先主动打印一遍提示与命令表 */
+    (void)xSemaphoreTake(xUartMutex, portMAX_DELAY);
+    USART_SendBanner();
+    (void)xSemaphoreGive(xUartMutex);
+
+    for (;;)
+    {
+        if (xQueueReceive(xUartRxQueue, &ch, portMAX_DELAY) == pdTRUE)
+        {
+            switch (ch)
+            {
+            case '1':                       /* 灯亮：七色循环从红开始 */
+                Led_SendCmd(LED_CMD_ON);
+                Uart_Print("LED ON (7-COLOR)\r\n");
+                break;
+
+            case '2':                       /* 灯灭 */
+                Led_SendCmd(LED_CMD_OFF);
+                Uart_Print("LED OFF\r\n");
+                break;
+
+            case '3':                       /* 蜂鸣器：播放一遍 SOS */
+                Beep_SendCmd(BEEP_CMD_SOS);
+                Uart_Print("SOS PLAY\r\n");
+                break;
+
+            case '4':                       /* 蜂鸣器停（同时中止 SOS） */
+                Beep_SendCmd(BEEP_CMD_STOP);
+                Uart_Print("BEEP STOP\r\n");
+                break;
+
+            case '0':                       /* 全部关闭 */
+                Led_SendCmd(LED_CMD_OFF);
+                Beep_SendCmd(BEEP_CMD_STOP);
+                Uart_Print("ALL OFF\r\n");
+                break;
+
+            default:
+                break;
+            }
+        }
+    }
+}
+
+/* Task5：DHT11 温湿度采集，每 2 秒读一次并串口打印 */
+#define DHT11_PERIOD_MS     2000u
+
+static void Dht11_Task(void *pvParameters)
 {
     DHT11_Data   data;
     DHT11_Status status;
     char         line[56];
-    uint8_t      n = 0;
+    uint8_t      n;
 
-    status = DHT11_Read(&data);
+    (void)pvParameters;
 
-    if (status != DHT11_OK)
+    /* 上电等 2 秒再读第一遍（DHT11 上电稳定时间 + 说明书要求间隔 >= 2s） */
+    vTaskDelay(pdMS_TO_TICKS(DHT11_PERIOD_MS));
+
+    for (;;)
     {
-        switch (status)
+        /* 单总线读时序是微秒级的：挂起调度器，读完再恢复，防止任务切换打断时序。
+         * 这段时间约 25ms（含 20ms 起始拉低），其它任务只是晚 25ms 跑，不影响功能。 */
+        vTaskSuspendAll();
+        status = DHT11_Read(&data);
+        (void)xTaskResumeAll();
+
+        if (status != DHT11_OK)
         {
-        case DHT11_ERR_NO_RESPONSE:
-            USART_SendString("DHT11 no response (check PE6 / sensor)\r\n");
-            break;
+            switch (status)
+            {
+            case DHT11_ERR_NO_RESPONSE:
+                Uart_Print("DHT11 no response (check PE6 / sensor)\r\n");
+                break;
 
-        case DHT11_ERR_TIMEOUT:
-            USART_SendString("DHT11 read timeout\r\n");
-            break;
+            case DHT11_ERR_TIMEOUT:
+                Uart_Print("DHT11 read timeout\r\n");
+                break;
 
-        case DHT11_ERR_CHECKSUM:
-            USART_SendString("DHT11 checksum error\r\n");
-            break;
+            case DHT11_ERR_CHECKSUM:
+                Uart_Print("DHT11 checksum error\r\n");
+                break;
 
-        default:
-            USART_SendString("DHT11 read error\r\n");
-            break;
+            default:
+                Uart_Print("DHT11 read error\r\n");
+                break;
+            }
         }
-        return;
-    }
-
-    if ((data.temp_int > 99u) || (data.humi_int > 99u))
-    {
-        USART_SendString("DHT11 data invalid\r\n");
-        return;
-    }
-
-    n = DHT11_AppendStr(line, n, "DHT11 Temp: ");
-    if (data.temp_neg)
-    {
-        line[n++] = '-';                    /* 温度低字节 bit7 = 1 表示负温度 */
-    }
-    n = DHT11_Append2Digits(line, n, data.temp_int);
-    line[n++] = '.';
-    line[n++] = (char)('0' + data.temp_deci);
-    n = DHT11_AppendStr(line, n, " C  Humi: ");
-    n = DHT11_Append2Digits(line, n, data.humi_int);
-    line[n++] = '.';
-    line[n++] = (char)('0' + data.humi_deci);
-    n = DHT11_AppendStr(line, n, " %RH\r\n");
-
-    line[n] = '\0';
-    USART_SendString(line);
-}
-
-/*--------------------------- 十五、500ms 控制服务 ---------------------------*/
-static void Control_Service(void)
-{
-    char    cmd;
-    uint8_t lit_started = 0;
-
-    /* 1. 执行本拍之前串口收到的命令 */
-    while (Cmd_Pop(&cmd))
-    {
-        switch (cmd)
+        else if ((data.temp_int > 99u) || (data.humi_int > 99u))
         {
-        case '1':                       /* 灯亮：七色循环从红开始 */
-            g_light_on    = 1;
-            g_color_idx   = 0;
-            g_color_beats = 0;
-            RGB_LoadColor(0);
-            lit_started   = 1;
-            USART_SendString("LED ON (7-COLOR)\r\n");
-            break;
-
-        case '2':                       /* 灯灭 */
-            g_light_on = 0;
-            USART_SendString("LED OFF\r\n");
-            break;
-
-        case '3':                       /* 蜂鸣器：播放一遍 SOS */
-            Sos_Start();
-            USART_SendString("SOS PLAY\r\n");
-            break;
-
-        case '4':                       /* 蜂鸣器停（同时中止 SOS） */
-            Sos_Stop();
-            USART_SendString("BEEP STOP\r\n");
-            break;
-
-        case '0':                       /* 全部关闭 */
-            g_light_on = 0;
-            Sos_Stop();
-            USART_SendString("ALL OFF\r\n");
-            break;
-
-        default:
-            break;
-        }
-    }
-
-    /* 2. 七色循环换色：每 HOLD_BEATS 个 500ms 节拍换一色（2 拍 = 1 秒） */
-    if (g_light_on && !lit_started)
-    {
-        g_color_beats++;
-
-        if (g_color_beats >= HOLD_BEATS)
-        {
-            g_color_beats = 0;
-            g_color_idx   = (uint8_t)((g_color_idx + 1u) % COLOR_COUNT);
-            RGB_LoadColor(g_color_idx);
-        }
-    }
-}
-
-/*--------------------------- 十六、主函数 ---------------------------*/
-int main(void)
-{
-    uint32_t dht_last_ms = 0;   /* 上次 DHT11 采样时刻（上电 2s 后第一次读） */
-
-    RGB_Init();             /* PB5/PB0/PB1 推挽输出，上电全灭 */
-    Beep_Init();            /* PA8 = TIM1_CH1 PWM，初始 0% 不响 */
-    USART1_Init();          /* 串口 115200 8-N-1，开接收中断，打提示 */
-    DHT11_Init();           /* PE6 单总线 + TIM4 1us 计时 */
-    SysTick_Init();         /* 1ms 时基，累计 500ms 产生一次控制节拍 */
-
-    while (1)
-    {
-        /* 一帧软件 PWM：灯开着输出当前色，关着输出全黑
-         * （关灯时也要跑，这样主循环节拍均匀，SOS 计时和命令响应不受影响） */
-        if (g_light_on)
-        {
-            RGB_Frame(g_cur_r, g_cur_g, g_cur_b);
+            Uart_Print("DHT11 data invalid\r\n");
         }
         else
         {
-            RGB_Frame(0, 0, 0);
+            n = DHT11_AppendStr(line, 0, "DHT11 Temp: ");
+            if (data.temp_neg)
+            {
+                line[n++] = '-';            /* 温度低字节 bit7 = 1 表示负温度 */
+            }
+            n = DHT11_Append2Digits(line, n, data.temp_int);
+            line[n++] = '.';
+            line[n++] = (char)('0' + data.temp_deci);
+            n = DHT11_AppendStr(line, n, " C  Humi: ");
+            n = DHT11_Append2Digits(line, n, data.humi_int);
+            line[n++] = '.';
+            line[n++] = (char)('0' + data.humi_deci);
+            n = DHT11_AppendStr(line, n, " %RH\r\n");
+            line[n] = '\0';
+
+            Uart_Print(line);
         }
 
-        /* 每 2 秒采集一次 DHT11，把温度（附湿度）打印到串口调试助手 */
-        if ((uint32_t)(g_ms - dht_last_ms) >= DHT11_PERIOD_MS)
-        {
-            dht_last_ms = g_ms;
-            DHT11_Service();
-        }
-
-        /* 500ms 控制节拍到：执行串口命令 + 推进一步七色循环 */
-        if (g_tick_500ms)
-        {
-            g_tick_500ms = 0;
-            Control_Service();
-        }
-
-        /* SOS 莫尔斯节拍按 1ms 毫秒计数推进（点 150ms / 划 450ms） */
-        Sos_Service();
+        vTaskDelay(pdMS_TO_TICKS(DHT11_PERIOD_MS));
     }
 }
 
-/*--------------------------- 十七、给 stm32f10x_it.c 用 ---------------------------*/
-/* SysTick 中断每 1ms 调一次：累加毫秒计数，并每 500 次产生一个 500ms 控制节拍 */
-void TimingDelay_Decrement(void)
+/*--------------------------- 十五、主函数 ---------------------------*/
+int main(void)
 {
-    static uint16_t ms_in_beat = 0;
+    /* 中断优先级分组：4 位全部用作抢占优先级（FreeRTOS 要求，必须最先设置） */
+    NVIC_PriorityGroupConfig(NVIC_PriorityGroup_4);
 
-    g_ms++;
+    /* 1. 先创建队列和互斥量：后面的中断服务程序和任务都要用 */
+    xLedQueue    = xQueueCreate(4,  sizeof(uint8_t));
+    xBeepQueue   = xQueueCreate(4,  sizeof(uint8_t));
+    xKeyQueue    = xQueueCreate(4,  sizeof(uint8_t));
+    xUartRxQueue = xQueueCreate(32, sizeof(char));
+    xUartMutex   = xSemaphoreCreateMutex();
 
-    if (++ms_in_beat >= TICK_MS)
+    /* 2. 外设初始化（调度器还没启动，这里不调用任何会阻塞的 FreeRTOS API） */
+    RGB_Init();             /* TIM3 三路硬件 PWM → PB5/PB0/PB1，上电全灭 */
+    Beep_Init();            /* TIM1_CH1 PWM → PA8，上电静音 */
+    USART1_Init();          /* 115200-8-N-1（接收中断留给 Uart_Task 开） */
+    DHT11_Init();           /* PE6 单总线 + TIM4 1us 计时 */
+    Key_Init();             /* PA0 / PC13 双边沿 EXTI（NVIC 留给 Key_Task 开） */
+
+    /* 3. 创建五个任务（栈大小单位：字，1 字 = 4 字节） */
+    (void)xTaskCreate(Led_Task,   "LED",   128, NULL, 2, NULL);
+    (void)xTaskCreate(Beep_Task,  "BEEP",  128, NULL, 3, NULL);
+    (void)xTaskCreate(Key_Task,   "KEY",   128, NULL, 4, NULL);
+    (void)xTaskCreate(Uart_Task,  "UART",  256, NULL, 4, NULL);
+    (void)xTaskCreate(Dht11_Task, "DHT11", 192, NULL, 1, NULL);
+
+    /* 4. 启动调度器（正常情况下不会返回） */
+    vTaskStartScheduler();
+
+    while (1)
     {
-        ms_in_beat   = 0;
-        g_tick_500ms = 1;
+    }
+}
+
+/*--------------------------- 十六、FreeRTOS 钩子函数 ---------------------------*/
+
+/* 堆不够导致 xTaskCreate / xQueueCreate 失败时进这里 */
+void vApplicationMallocFailedHook(void)
+{
+    taskDISABLE_INTERRUPTS();
+    for (;;)
+    {
+    }
+}
+
+/* 任务栈溢出时进这里（configCHECK_FOR_STACK_OVERFLOW = 2） */
+void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
+{
+    (void)xTask;
+    (void)pcTaskName;
+    taskDISABLE_INTERRUPTS();
+    for (;;)
+    {
     }
 }
 
